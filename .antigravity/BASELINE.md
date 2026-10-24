@@ -24,8 +24,7 @@
 | 模块类别 | 核心文件 | 核心职责与业务范围 |
 | :--- | :--- | :--- |
 | **入口与基础库** | `BGLite_Plus.toc`<br>`Core/Init.lua`<br>`Core/Lib.lua` | 插件加载清单、生命周期自启动管理、底部 Tab 栏调度、子框架居中与显隐自愈、暴雪原生 ObjectAPI 安全防护代理。 |
-| **数据层 (DB)** | `Core/DB/DB_FilterClassItem.lua`<br>`Core/DB/DB_ItemName.lua`<br>`Core/DB/DB_Loot_ULDtitan.lua`<br>`Core/DB/DB_Loot_SWtitan.lua` | 数据库层：职业装备过滤字典、时光服物品中文名本地缓存、奥杜尔/SWtitan 官方遗漏掉落的运行时安全修补（零侵入上游）。 |
-| **掉落与自动拍卖** | `Core/Module/AutoAuctionOnLoot.lua`<br>`Core/Module/AuctionPreset.lua`<br>`Core/Module/LootHistory.lua` | 掉落监听（`CHAT_MSG_LOOT`）、表格对账、动态槽位锁、多阶梯异步重试、防抖倒计时悬浮条、预设起拍价面板与双阵营掉落池合并。 |
+| **掉落与自动拍卖** | `Core/Module/AutoAuctionOnLoot.lua`<br>`Core/Module/AuctionPreset.lua`<br>`Core/Module/LootHistory.lua`<br>`Core/Module/RunedOrbAutoLoot.lua`<br>`Core/Module/ShardUnitPrice.lua`<br>`Core/Module/LootFix.lua` | 掉落监听（`CHAT_MSG_LOOT`）、表格对账、动态槽位锁、多阶梯异步重试、防抖倒计时悬浮条、预设起拍价面板与双阵营掉落池合并；符文宝珠独立自动分配；橙片/宝珠单价智能核算；首领任务物品入表自愈。 |
 | **团队工具与运营** | `Core/RaidTool/RaidTool.lua`<br>`Core/Module/TeamInfo.lua`<br>`Core/Module/ItemOutTime.lua`<br>`Core/Module/WhoHistory.lua` | 进组自动通知（仅团长/助理）、YY/DD 语音安全超链接（防第三方插件乱码破坏）、40人阵容预设网格；团队信息留存抽屉；装备过期倒计时右侧抽屉与互斥调度；O键查询历史记录。 |
 | **角色资产与总览** | `Core/RoleOverview/RoleOverview*.lua`<br>`Core/Module/Reputation.lua` | 跨角色全景看板（CD、日常、专业、货币）、+N 装备展开收纳、节日 CD 治理、排序持久化；极轻量超低频声望采集工具类。 |
 | **交易与历史账单** | `Core/Module/TradeHistory.lua`<br>`Core/Module/TradeFix.lua`<br>`Core/Module/History.lua`<br>`Core/Module/BestPrice.lua` | 玩家交易历史记录与明细对账、交易防漏单安全拦截；历史账单多快照保存/应用/查看、装备历史价格走势图与原生 Tooltip 协同。 |
@@ -54,6 +53,12 @@
 6. **改价关联副本强同步与输入框绝对优先权 (彻底解决改价不生效)**:
    - 封装 `SetPresetItemPrice` 等函数，单件改价与批量改价强制同时同步当前副本与关联别名副本（如 `SSC` 与 `SSCtitan`）的双类型键（数字键+字符串键）；
    - 拦截 `f.bt:SetScript("OnClick")` 与输入框 `OnTextChanged`，在开始拍卖前强制以输入框眼前的视觉真实文本覆写 `btn.money = manualMoney`，彻底粉碎 `f.bt.money` 历史脏数据死锁。
+7. **团本核心任务掉落物拾取入表守护 (LootFix, 2026-10-25)**:
+   - 彻底治愈上游 BGLite 底层因 `bindType == 4` 误杀 60 级团本首领核心任务掉落物（哈卡之心 19802、奈法利安的头颅 19003、奥妮克希亚的头颅 18422）导致掉落不入表的核心 Bug；
+   - 采用独立外挂模块 `Core/Module/LootFix.lua` 监听 `CHAT_MSG_LOOT`，动态匹配首领序号后调用 `BG.AddLootItem` 安全补录进表，联动激活自动拍卖，保持外部依赖零侵入。
+8. **团本高价值任务道具自动拍卖全链路放行 (2026-10-25)**:
+   - 彻底修复 `AutoAuctionOnLoot.lua` 因一刀切过滤 `classID == 12`（任务物品）导致【回复代码阿尔法】(46053)、【回复代码贝塔】(46052)、【哈卡之心】(19802) 等即使配置起拍底价也无法触发自动拍卖的致命 Bug；
+   - 在 `IsSetTokenOrRaidItem` 中注入 `RAID_QUEST_AUCTION_ITEMS` 专属白名单与 `BG.Loot[FB]` 首领原生掉落池动态匹配，同时将过滤规则放宽为仅过滤低品质普通任务物品（`classID == 12 and quality < 4`），确保史诗级团本任务硬通货 100% 正常开拍。
 
 ### 3.2 团队工具与防封通信 (RaidTool / TeamInfo / ItemOutTime)
 1. **进组通知权限防御**: 开启 `notifyOnlyLeader`（仅团长/助理），在发送前校验 `UnitIsGroupLeader` 与 `UnitIsGroupAssistant`，杜绝误扰他人团队。
@@ -128,6 +133,17 @@
    - **首次同步隔离杜绝虚假 DPS 尖峰**: 引入 `isFirstSync` 隔离，坍缩星初次被姓名板探测时不与预估基准血量做差，间隔 > 3s 平滑均摊，彻底根除初见残血星瞬间误报数万 DPS 假红报警；
    - **0 内存 GC 优化**: 预生成静态 `RAID_TARGET_UNITS` / `PARTY_TARGET_UNITS` 扫描数组并辅以 0.35s 节流，消除每秒 200+ 临时字符串与表分配；
    - **战斗生命周期防御**: 开怪自动截断退出主城 `/star test` 测试沙盘；移除不稳定 `PLAYER_REGEN_ENABLED`，生命周期严格对齐 `ENCOUNTER_END`；完善跨版本 Aura 解包与 8 色标记映射。
+
+### 3.10 符文宝珠独立自动分配系统 (RunedOrbAutoLoot - 2026-10-25)
+1. **独立双老板架构**: 彻底突破原生 BGLite 仅支持单体 `SPbutton` 与单一 `cpPlayer` 指针的局限，提供专属【符文宝珠：某人员】按钮，与橙锤碎片完全解耦，支持分别指定不同老板。
+2. **纯净点选指定（完全对齐 SPbutton 交互）**: 剥离表格隐式读取，改由团长在拾取框上方按钮直接左键呼出 40 人名单点选指定，右键一键清除，避免表格旧数据误分风险。
+3. **安全多宝珠平滑发放**: 挂钩 `BG.autoLootButton:GiveLoot` 与 `autoAllLootToMe`，仅在团长明确指定人员后生效，支持同一 Boss 掉落多枚宝珠时 0.15s 逐枚平滑发放，杜绝并发请求堵塞。
+
+### 3.11 堆叠物品与橙片单价智能核算 (ShardUnitPrice - 2026-10-25)
+1. **视觉零侵入入口**: 利用表格物品行原本无点击事件的 16x16 装备图标（`bt.icon`）作为交互入口，鼠标悬停高亮光圈并显示单价气泡，彻底避免破坏紧凑的表格列宽。
+2. **极简迷你设置弹窗**: 点击图标即在侧方展开黑金半透明浮窗，实时显示抓取的当前数量（如 12 片），输入单价（如 800G）时光标即时联动渲染总额，按回车或【确定写入】自动将总额注入金额框，全链路自动触发原生总收入/人均工资重算。
+3. **随掉落自动累加重算**: 勾选【随掉落数量自动更新金额】后，后续打 Boss 掉落新碎片（数量从 12 变 13 时），表格对应金额自动刷新为 10,400G，团长全程无需打开计算器。
+4. **多物品通用支持**: 完美覆盖奥杜尔【瓦兰奈尔的碎片】(45038/270187)、ICC【暗影霜碎片】(50274)、【符文宝珠】(45087) 及所有带 `xN` 的堆叠物品。
 
 ---
 

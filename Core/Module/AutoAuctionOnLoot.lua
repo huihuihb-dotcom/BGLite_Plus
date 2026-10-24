@@ -737,11 +737,36 @@ end
 AutoAuctionOnLoot.FindItemInBiaoGeTable = FindItemInBiaoGeTable
 
 -- 判断是否为套装代币 (Token) 或团本指定兑换物
+-- 团本核心掉落/任务道具白名单（金团硬通货，必须支持自动拍卖）
+local RAID_QUEST_AUCTION_ITEMS = {
+    [46053] = true, -- 回复代码阿尔法 (奥杜尔 25人 奥尔加隆)
+    [46052] = true, -- 回复代码贝塔 (奥杜尔 10人 奥尔加隆)
+    [19802] = true, -- 哈卡之心 (祖尔格拉布 哈卡)
+    [19003] = true, -- 奈法利安的头颅 (黑翼之巢 奈法利安)
+    [18422] = true, -- 奥妮克希亚的头颅 (60级 黑龙MM)
+    [49294] = true, -- 奥妮克希亚的头颅 (80级 黑龙MM)
+    [20928] = true, -- 克苏恩之眼 (安其拉神殿 克苏恩)
+    [20932] = true, -- 维克尼拉斯的王冠 (安其拉神殿 双子皇帝)
+    [20933] = true, -- 维克洛尔的王冠 (安其拉神殿 双子皇帝)
+    [20929] = true, -- 纯净之壳 (安其拉神殿 奥罗)
+    [20931] = true, -- 虫皮外衣 (安其拉神殿 奥罗)
+    [20930] = true, -- 红色其拉共鸣水晶 (安其拉神殿)
+    [17204] = true, -- 萨弗拉斯之眼 (熔火之心 拉格纳罗斯)
+    [45087] = true, -- 符文宝珠 (奥杜尔)
+    [47556] = true, -- 十字军宝珠 (十字军试炼)
+    [49908] = true, -- 萨隆邪铁原始碎块 (冰冠堡垒)
+}
+
 local function IsSetTokenOrRaidItem(itemID, link, name, FB)
     if not itemID then return false end
     local idNum = tonumber(itemID)
 
-    -- 1. BGLite 官方套装兑换物数据库匹配 (ExchangeItems)
+    -- 1. 核心团本任务道具/材料专有白名单（如回复代码阿尔法/贝塔、哈卡之心、黑龙/奈法头颅等）
+    if idNum and RAID_QUEST_AUCTION_ITEMS[idNum] then
+        return true
+    end
+
+    -- 2. BGLite 官方套装兑换物数据库匹配 (ExchangeItems)
     if BG and BG.Loot then
         if FB and BG.Loot[FB] and BG.Loot[FB].ExchangeItems and (BG.Loot[FB].ExchangeItems[itemID] or (idNum and BG.Loot[FB].ExchangeItems[idNum])) then
             return true
@@ -753,12 +778,36 @@ local function IsSetTokenOrRaidItem(itemID, link, name, FB)
         end
     end
 
-    -- 2. 官方白名单物品 (如废墟技能书、萨弗拉斯之眼、源质矿石等)
+    -- 3. 官方白名单物品 (如废墟技能书、源质矿石等)
     if BG and BG.Loot and BG.Loot.whitelist and (BG.Loot.whitelist[itemID] or (idNum and BG.Loot.whitelist[idNum])) then
         return true
     end
 
-    -- 3. 套装代币专有名称特征模式匹配（严格限定专属前缀，绝不包含头盔/胸甲等泛用防具槽位词）
+    -- 4. 团本 Boss 掉落原生池动态匹配 (若在当前副本或指定副本的任意 Boss 掉落列表中，直接认定为合法团本掉落)
+    if idNum and BG and BG.Loot then
+        local fbsToCheck = { FB, (BG.FB2 or ""), (BG.FB1 or "") }
+        for _, scanFB in ipairs(fbsToCheck) do
+            if scanFB ~= "" and BG.Loot[scanFB] then
+                local diffs = (BG.difficultyTable and BG.difficultyTable[scanFB]) or { "N" }
+                for _, hard in ipairs(diffs) do
+                    local lootTable = BG.Loot[scanFB][hard]
+                    if type(lootTable) == "table" then
+                        for k, list in pairs(lootTable) do
+                            if type(list) == "table" and k:match("^boss%d+$") then
+                                for _, dropID in ipairs(list) do
+                                    if dropID == idNum then
+                                        return true
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- 5. 套装代币专有名称特征模式匹配（严格限定专属前缀，绝不包含头盔/胸甲等泛用防具槽位词）
     local checkText = name or link or ""
     local isTokenName = checkText:find("失落的") or checkText:find("战败的") or checkText:find("征服者的")
        or checkText:find("保卫者的") or checkText:find("胜利者的") or checkText:find("勇猛") or checkText:find("英雄")
@@ -935,8 +984,8 @@ function AutoAuctionOnLoot.QueueItemForAuction(link, explicitBossName, isManualT
         if classID == 10 then return end
         -- 排除附魔拆解材料 (classID == 7 且 subclassID 为 12 或 0)
         if classID == 7 and (subclassID == 12 or subclassID == 0) then return end
-        -- 排除普通消耗品与普通任务物品
-        if classID == 0 or classID == 12 or bindType == 4 then return end
+        -- 排除普通消耗品与低品质任务物品（允许史诗级及以上团本任务硬通货放行）
+        if classID == 0 or (classID == 12 and quality < 4) or (bindType == 4 and quality < 4) then return end
         -- 排除黑名单
         if BG and BG.Loot and BG.Loot.blacklist and BG.Loot.blacklist[itemID] then return end
         -- 普通装备必须史诗(紫色 quality >= 4)及以上，小团本允许蓝装(quality >= BG.lootQuality[FB])
