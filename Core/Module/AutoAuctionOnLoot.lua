@@ -829,37 +829,103 @@ local function IsSetTokenOrRaidItem(itemID, link, name, FB)
 end
 ns.IsSetTokenOrRaidItem = IsSetTokenOrRaidItem
 
+-- 同名双ID映射表（如 10人/25人 或 时光服/经典服 具有完全相同中文名称的道具）
+local TWIN_ITEM_IDS = {
+    [45506] = 45857, -- 档案馆数据圆盘
+    [45857] = 45506, -- 档案馆数据圆盘
+    [46052] = 46053, -- 回复代码阿尔法
+    [46053] = 46052, -- 回复代码阿尔法
+    [45038] = 270187, -- 瓦兰奈尔的碎片
+    [270187] = 45038, -- 瓦兰奈尔的碎片
+}
+ns.TWIN_ITEM_IDS = TWIN_ITEM_IDS
+
+-- 默认不自动开拍（必须团长在预设面板显式勾选 1 才开启自动拍卖）的特殊物品判定
+local DEFAULT_MANUAL_AUCTION_IDS = {
+    [45506] = true, -- 档案馆数据圆盘
+    [45857] = true, -- 档案馆数据圆盘
+    [45796] = true, -- 天文台钥匙
+    [45798] = true, -- 英雄天文台钥匙
+    [45038] = true, -- 瓦兰奈尔的碎片
+    [270187] = true, -- 瓦兰奈尔的碎片
+    [45087] = true, -- 符文宝珠
+    [47556] = true, -- 十字军宝珠
+}
+
+local function IsDefaultManualAuctionItem(itemID, checkName, quality, isDynamic)
+    local idNum = tonumber(itemID)
+    if quality == 5 or isDynamic then
+        return true
+    end
+    if idNum and DEFAULT_MANUAL_AUCTION_IDS[idNum] then
+        return true
+    end
+    local txt = checkName or (idNum and ns.ItemNameDB and ns.ItemNameDB[idNum]) or ""
+    if txt ~= "" then
+        if txt:find("设计图", 1, true) or txt:find("图样", 1, true) or txt:find("配方", 1, true) or txt:find("结构图", 1, true)
+           or txt:find("档案馆数据圆盘", 1, true) then
+            return true
+        end
+    end
+    return false
+end
+ns.IsDefaultManualAuctionItem = IsDefaultManualAuctionItem
+
+local function ReadAutoAuctionSetting(autoDB, idNum)
+    if not autoDB or not idNum then return nil end
+    local idStr = tostring(idNum)
+    local val = autoDB[idNum]
+    if val == nil then val = autoDB[idStr] end
+    local twinID = TWIN_ITEM_IDS[idNum]
+    local twinVal = nil
+    if twinID then
+        twinVal = autoDB[twinID]
+        if twinVal == nil then twinVal = autoDB[tostring(twinID)] end
+    end
+    -- 只要本体或孪生同名ID中任意一个被显式关闭 (0 / false)，绝对优先拦截！
+    if val == 0 or val == false or twinVal == 0 or twinVal == false then
+        return 0
+    end
+    if val == 1 or val == true or twinVal == 1 or twinVal == true then
+        return 1
+    end
+    return nil
+end
+
 -- 检查某件装备是否允许自动拍卖（支持单件装备预设不自动 / 保留人工处理）
 function AutoAuctionOnLoot.IsItemAutoEnabled(itemID, FB)
     if not itemID then return false end
     FB = FB or (BG and BG.FB2) or (BG and BG.FB1) or "TOCtitan"
     local idNum = tonumber(itemID)
-    local idStr = tostring(itemID)
+    if not idNum then return false end
 
     -- 1. 检查总开关
     if BiaoGe and BiaoGe.options and BiaoGe.options.autoAuctionOnLoot == 0 then
         return false
     end
 
-    -- 2. 检查当前副本 FB 的单件装备覆盖配置 (兼容数字与字符串双类型检索)
-    if BiaoGe and BiaoGe.auctionPreset and FB and BiaoGe.auctionPreset[FB] and BiaoGe.auctionPreset[FB].autoAuction then
-        local autoDB = BiaoGe.auctionPreset[FB].autoAuction
-        local setting = (idNum and autoDB[idNum]) or autoDB[idStr]
-        if setting == 0 or setting == false then
-            return false -- 明确配置为不自动（保留人工处理）
-        elseif setting == 1 or setting == true then
-            return true  -- 明确配置为自动拍卖
+    -- 2. 检查当前副本 FB 及别名副本 altFB 的单件装备覆盖配置 (兼容数字与字符串双类型及孪生ID检索)
+    local altFB = FB and (FB:find("titan") and (FB:gsub("titan", "")) or (FB .. "titan")) or nil
+    if BiaoGe and BiaoGe.auctionPreset then
+        for _, checkFB in ipairs({ FB, altFB }) do
+            if checkFB and BiaoGe.auctionPreset[checkFB] and BiaoGe.auctionPreset[checkFB].autoAuction then
+                local setting = ReadAutoAuctionSetting(BiaoGe.auctionPreset[checkFB].autoAuction, idNum)
+                if setting == 0 then
+                    return false -- 明确配置为不自动（保留人工处理）
+                elseif setting == 1 then
+                    return true  -- 明确配置为自动拍卖
+                end
+            end
         end
     end
 
     -- 3. 检查当前选中的副本 currentFB（防止玩家在预设界面设置的副本与实际活动副本存在别名映射差异）
     local curFB = BiaoGe and BiaoGe.auctionPreset and BiaoGe.auctionPreset.currentFB
-    if curFB and curFB ~= FB and BiaoGe.auctionPreset[curFB] and BiaoGe.auctionPreset[curFB].autoAuction then
-        local autoDB = BiaoGe.auctionPreset[curFB].autoAuction
-        local setting = (idNum and autoDB[idNum]) or autoDB[idStr]
-        if setting == 0 or setting == false then
+    if curFB and curFB ~= FB and curFB ~= altFB and BiaoGe.auctionPreset[curFB] and BiaoGe.auctionPreset[curFB].autoAuction then
+        local setting = ReadAutoAuctionSetting(BiaoGe.auctionPreset[curFB].autoAuction, idNum)
+        if setting == 0 then
             return false
-        elseif setting == 1 or setting == true then
+        elseif setting == 1 then
             return true
         end
     end
@@ -868,15 +934,16 @@ function AutoAuctionOnLoot.IsItemAutoEnabled(itemID, FB)
     if BiaoGe and BiaoGe.auctionPreset then
         for fbKey, fbData in pairs(BiaoGe.auctionPreset) do
             if type(fbData) == "table" and fbData.autoAuction then
-                local setting = (idNum and fbData.autoAuction[idNum]) or fbData.autoAuction[idStr]
-                if setting == 0 or setting == false then
+                local setting = ReadAutoAuctionSetting(fbData.autoAuction, idNum)
+                if setting == 0 then
                     return false
                 end
             end
         end
     end
 
-    -- 5. 橙装 (Legendary, quality == 5) 出厂保护：默认必须人工处理，除非团长显式配置为开启 (1)
+    -- 5. 橙装、图纸配方、档案馆数据圆盘、碎片与宝珠等特殊道具出厂保护：
+    --    默认必须人工处理（预设面板中默认未勾选），除非团长显式配置为开启 (1)
     local name, link, quality = GetItemInfo(itemID)
     if not quality and link then
         if link:find("|cffff8000") then quality = 5
@@ -885,19 +952,17 @@ function AutoAuctionOnLoot.IsItemAutoEnabled(itemID, FB)
     if not quality and ns.GetItemCachedQuality then
         quality = ns.GetItemCachedQuality(itemID)
     end
-    if quality == 5 then
-        return false -- 橙装默认不自动，保留人工处理
-    end
-
-    -- 5.1 图纸配方保护 (设计图/图样/配方/结构图)：默认必须人工处理，除非团长在预设面板显式勾选开启 (1)
-    local checkName = name or link or (ns.ItemNameDB and ns.ItemNameDB[itemID]) or ""
-    if checkName:find("设计图", 1, true) or checkName:find("图样", 1, true) or checkName:find("配方", 1, true) or checkName:find("结构图", 1, true) then
-        return false -- 图纸配方默认绝不自动开拍，保留人工处理
+    local checkName = name or link or (ns.ItemNameDB and ns.ItemNameDB[idNum]) or ""
+    if IsDefaultManualAuctionItem(idNum, checkName, quality, false) then
+        return false
     end
 
     -- 6. 普通装备保护：必须配置过预设起拍底价！未设底价的新装备绝不自动开拍，保留人工处理！
     if BG and BG.GetAuctionPreset then
-        local presetMoney = BG.GetAuctionPreset(FB, itemID)
+        local presetMoney = BG.GetAuctionPreset(FB, idNum)
+        if (not presetMoney or tonumber(presetMoney) <= 0) and TWIN_ITEM_IDS[idNum] then
+            presetMoney = BG.GetAuctionPreset(FB, TWIN_ITEM_IDS[idNum])
+        end
         local priceNum = tonumber(presetMoney) or 0
         if priceNum <= 0 then
             return false -- 无预设起拍底价，默认不自动开拍，保留人工处理！

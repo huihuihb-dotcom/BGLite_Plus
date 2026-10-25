@@ -59,16 +59,21 @@ local function IsRecentlyRecorded(itemID)
     return false
 end
 
--- 检查当前表格是否已存在该物品（防止极端情况下重复录入）
+-- 检查当前副本全部格子是否已存在该物品（防止与上游异步写入或杂项归类冲突导致重复录入）
 local function IsAlreadyInTable(FB, numb, itemID)
-    if not (BiaoGe and BiaoGe[FB] and BiaoGe[FB]["boss" .. numb]) then return false end
-    local maxI = (BG and BG.GetMaxi and BG.GetMaxi(FB, numb)) or 15
-    for i = 1, maxI do
-        local text = BiaoGe[FB]["boss" .. numb]["zhuangbei" .. i]
-        if text and text ~= "" then
-            local id = SafeGetItemID(text)
-            if id == itemID then
-                return true
+    if not (BiaoGe and BiaoGe[FB]) then return false end
+    local maxb = (BG and BG.Maxb and BG.Maxb[FB]) or 16
+    for b = 1, maxb do
+        if BiaoGe[FB]["boss" .. b] then
+            local maxI = (BG and BG.GetMaxi and BG.GetMaxi(FB, b)) or 20
+            for i = 1, maxI do
+                local text = BiaoGe[FB]["boss" .. b]["zhuangbei" .. i]
+                if text and text ~= "" then
+                    local id = SafeGetItemID(text)
+                    if id == itemID then
+                        return true
+                    end
+                end
             end
         end
     end
@@ -89,6 +94,17 @@ lootFixFrame:SetScript("OnEvent", function(self, event, msg)
     local itemID = SafeGetItemID(link)
     if not (itemID and RAID_QUEST_LOOT[itemID]) then return end
 
+    -- 核心防重 1：仅针对 bindType == 4 (任务物品) 进行补录！
+    -- 像【回复代码阿尔法】(46053) 虽然 classID == 12，但其 bindType == 1 (拾取绑定)，
+    -- 上游 BGLite 原生 Loot.lua 会正常将其记入表格，若此处不拦截会导致双倍入表并触发 2 次自动拍卖！
+    local name, _, quality, level, _, _, _, _, _, Texture, _, typeID, _, bindType = GetItemInfo(link)
+    if not bindType then
+        bindType = select(14, GetItemInfo(itemID))
+    end
+    if bindType and bindType ~= 4 then
+        return
+    end
+
     if IsRecentlyRecorded(itemID) then return end
 
     -- 提取拾取者名称
@@ -102,16 +118,20 @@ lootFixFrame:SetScript("OnEvent", function(self, event, msg)
     local FB = (BG and BG.FB2) or (BG and BG.FB1) or "ZUG"
     local numb = GetBossNum(FB, itemID) or 10
 
-    if IsAlreadyInTable(FB, numb, itemID) then return end
+    -- 核心防重 2：延后 0.25s（等待上游 Loot.lua 的 0.1s 异步入表执行完毕），全表扫描确认未入表后再补录
+    C_Timer.After(0.25, function()
+        if IsAlreadyInTable(FB, numb, itemID) then return end
 
-    local count = 1
-    local name, _, quality, level, _, _, _, _, _, Texture, _, typeID = GetItemInfo(link)
-    Texture = Texture or select(5, GetItemInfoInstant(itemID))
-    level = level or 68
-    typeID = typeID or 12
+        local count = 1
+        local _, _, _, lvl, _, _, _, _, _, tex, _, tID, _, bType = GetItemInfo(link)
+        if bType and bType ~= 4 then return end
+        tex = tex or Texture or select(5, GetItemInfoInstant(itemID))
+        lvl = lvl or level or 68
+        tID = tID or typeID or 12
 
-    local isHope = BG and BG.IsHope and BG.IsHope(itemID, FB)
-    if BG and BG.AddLootItem then
-        BG.AddLootItem(FB, numb, link, Texture, level, isHope, count, typeID, lootplayer)
-    end
+        local isHope = BG and BG.IsHope and BG.IsHope(itemID, FB)
+        if BG and BG.AddLootItem then
+            BG.AddLootItem(FB, numb, link, tex, lvl, isHope, count, tID, lootplayer)
+        end
+    end)
 end)

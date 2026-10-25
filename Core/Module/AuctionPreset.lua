@@ -249,10 +249,20 @@ function ns.InitAuctionPresetModule()
     end
 
     -- 封装统一的单件预设价格、起拍语与自动开拍同步设置函数 (双向强同步时光服对应副本，彻底消灭别名割裂与脏数据残留)
+    local TWIN_IDS = {
+        [45506] = 45857,
+        [45857] = 45506,
+        [46052] = 46053,
+        [46053] = 46052,
+        [45038] = 270187,
+        [270187] = 45038,
+    }
+
     local function SetPresetItemPrice(fb, itemID, num)
         if not fb or not itemID then return end
         local numID = tonumber(itemID)
         local strID = tostring(itemID)
+        local twinID = numID and ((ns.TWIN_ITEM_IDS and ns.TWIN_ITEM_IDS[numID]) or TWIN_IDS[numID])
         local altFB = GetAltFB(fb)
 
         local function Apply(targetFB)
@@ -262,9 +272,17 @@ function ns.InitAuctionPresetModule()
             if num and num > 0 then
                 if numID then mDB[numID] = num end
                 mDB[strID] = num
+                if twinID then
+                    mDB[twinID] = num
+                    mDB[tostring(twinID)] = num
+                end
             else
                 if numID then mDB[numID] = nil end
                 mDB[strID] = nil
+                if twinID then
+                    mDB[twinID] = nil
+                    mDB[tostring(twinID)] = nil
+                end
             end
         end
 
@@ -276,6 +294,7 @@ function ns.InitAuctionPresetModule()
         if not fb or not itemID then return end
         local numID = tonumber(itemID)
         local strID = tostring(itemID)
+        local twinID = numID and ((ns.TWIN_ITEM_IDS and ns.TWIN_ITEM_IDS[numID]) or TWIN_IDS[numID])
         local altFB = GetAltFB(fb)
 
         local function Apply(targetFB)
@@ -285,9 +304,17 @@ function ns.InitAuctionPresetModule()
             if txt and txt ~= "" then
                 if numID then mDB[numID .. "tips"] = txt end
                 mDB[strID .. "tips"] = txt
+                if twinID then
+                    mDB[twinID .. "tips"] = txt
+                    mDB[tostring(twinID) .. "tips"] = txt
+                end
             else
                 if numID then mDB[numID .. "tips"] = nil end
                 mDB[strID .. "tips"] = nil
+                if twinID then
+                    mDB[twinID .. "tips"] = nil
+                    mDB[tostring(twinID) .. "tips"] = nil
+                end
             end
         end
 
@@ -299,6 +326,7 @@ function ns.InitAuctionPresetModule()
         if not fb or not itemID then return end
         local numID = tonumber(itemID)
         local strID = tostring(itemID)
+        local twinID = numID and ((ns.TWIN_ITEM_IDS and ns.TWIN_ITEM_IDS[numID]) or TWIN_IDS[numID])
         local altFB = GetAltFB(fb)
 
         local function Apply(targetFB)
@@ -308,14 +336,29 @@ function ns.InitAuctionPresetModule()
             if val ~= nil then
                 if numID then aDB[numID] = val end
                 aDB[strID] = val
+                if twinID then
+                    aDB[twinID] = val
+                    aDB[tostring(twinID)] = val
+                end
             else
                 if numID then aDB[numID] = nil end
                 aDB[strID] = nil
+                if twinID then
+                    aDB[twinID] = nil
+                    aDB[tostring(twinID)] = nil
+                end
             end
         end
 
         Apply(fb)
         Apply(altFB)
+        if filteredItems then
+            for _, fi in ipairs(filteredItems) do
+                if fi.itemID == numID or (twinID and fi.itemID == twinID) then
+                    fi.autoAuction = val
+                end
+            end
+        end
     end
 
     -- 穿透式物品查询扫描 Tooltip（强力迫使底层游戏客户端向服务器发送物品查询数据包）
@@ -636,9 +679,20 @@ function ns.InitAuctionPresetModule()
             if match then
                 local numID = tonumber(itemID)
                 local strID = tostring(itemID)
-                local pVal = (numID and moneyDB[numID]) or moneyDB[strID] or 0
-                local tVal = (numID and moneyDB[numID .. "tips"]) or moneyDB[strID .. "tips"] or ""
-                local aVal = (numID and autoDB[numID]) or autoDB[strID]
+                local twinID = numID and ((ns.TWIN_ITEM_IDS and ns.TWIN_ITEM_IDS[numID]) or TWIN_IDS[numID])
+                local pVal = (numID and moneyDB[numID]) or moneyDB[strID] or (twinID and (moneyDB[twinID] or moneyDB[tostring(twinID)])) or 0
+                local tVal = (numID and moneyDB[numID .. "tips"]) or moneyDB[strID .. "tips"] or (twinID and (moneyDB[twinID .. "tips"] or moneyDB[tostring(twinID) .. "tips"])) or ""
+                local aVal = (numID and autoDB[numID])
+                if aVal == nil then aVal = autoDB[strID] end
+                if twinID then
+                    local twinAuto = autoDB[twinID]
+                    if twinAuto == nil then twinAuto = autoDB[tostring(twinID)] end
+                    if aVal == 0 or twinAuto == 0 then
+                        aVal = 0
+                    elseif aVal == nil then
+                        aVal = twinAuto
+                    end
+                end
 
                 tinsert(filteredItems, {
                     itemID = itemID,
@@ -744,14 +798,17 @@ function ns.InitAuctionPresetModule()
                     row.priceEdit:SetText(data.price > 0 and tostring(data.price) or "")
                     row.tipsEdit:SetText(data.tips or "")
 
-                    -- 自动拍卖复选框渲染 (橙装、动态新增项、图纸配方、或未设底价的新装备：默认绝对不自动开拍，保留人工处理！)
+                    -- 自动拍卖复选框渲染 (橙装、动态新增项、图纸配方、档案馆数据圆盘/碎片/宝珠、或未设底价的新装备：默认绝对不自动开拍，保留人工处理！)
                     local function UpdateAutoCheckState(currentDisplayName)
                         if row.autoCheck then
                             local isAuto
                             local checkText = currentDisplayName or data.link or data.name or (ns.ItemNameDB and ns.ItemNameDB[data.itemID]) or (itemInfoCache[data.itemID] and itemInfoCache[data.itemID].name) or ""
-                            local isRecipe = checkText:find("设计图", 1, true) or checkText:find("图样", 1, true) or checkText:find("配方", 1, true) or checkText:find("结构图", 1, true)
+                            local isManualDefault = (ns.IsDefaultManualAuctionItem and ns.IsDefaultManualAuctionItem(data.itemID, checkText, data.quality, data.isDynamic))
+                                or data.quality == 5 or data.isDynamic
+                                or checkText:find("设计图", 1, true) or checkText:find("图样", 1, true) or checkText:find("配方", 1, true) or checkText:find("结构图", 1, true)
+                                or checkText:find("档案馆数据圆盘", 1, true)
                             local priceNum = tonumber(data.price) or 0
-                            if data.quality == 5 or data.isDynamic or isRecipe or (data.autoAuction == nil and priceNum <= 0) then
+                            if isManualDefault or (data.autoAuction == nil and priceNum <= 0) then
                                 isAuto = (data.autoAuction == 1) -- 必须显式主动勾选(1)才开启，否则默认未勾选(0)！
                             else
                                 isAuto = (data.autoAuction == nil) or (data.autoAuction == 1)
@@ -1427,6 +1484,11 @@ function ns.InitAuctionPresetModule()
                 local itemID = row.data.itemID
                 SetPresetItemPrice(currentFB, itemID, num)
                 row.data.price = (num > 0) and num or 0
+                -- 若该行复选框当前处于未勾选状态且 autoAuction 尚未显式设置，锁定为 0（所见即所得，防止输入底价后背地里开启自动拍卖）
+                if row.data.autoAuction == nil and row.autoCheck and not row.autoCheck:GetChecked() then
+                    SetPresetItemAuto(currentFB, itemID, 0)
+                    row.data.autoAuction = 0
+                end
             end)
             pEdit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
             pEdit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)

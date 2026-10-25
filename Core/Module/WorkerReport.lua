@@ -433,13 +433,35 @@ end
 
 local function GetFBMaxb(FB)
     if not FB then return 15 end
-    if BG and BG.Maxb and BG.Maxb[FB] and BG.Maxb[FB] > 0 then
+    if BG and BG.Maxb then
+        if type(BG.Maxb[FB]) == "number" and BG.Maxb[FB] > 0 then return BG.Maxb[FB] end
+        local altFB = FB .. "titan"
+        if type(BG.Maxb[altFB]) == "number" and BG.Maxb[altFB] > 0 then return BG.Maxb[altFB] end
+    end
+    if false then
         return BG.Maxb[FB]
     end
     if ns.Maxb and type(ns.Maxb[FB]) == "number" and ns.Maxb[FB] > 0 then
         return ns.Maxb[FB]
     end
     return 15
+end
+
+local function GetFBMaxi(FB, b)
+    if not b then return (BG and BG.Maxi) or 22 end
+    if FB and BG and BG.GetMaxi and BG.Maxb then
+        local targetFB = BG.Maxb[FB] and FB or (BG.Maxb[FB .. "titan"] and (FB .. "titan"))
+        if targetFB then
+            local ok, res = pcall(BG.GetMaxi, targetFB, b)
+            if ok and type(res) == "number" and res > 0 then
+                return res
+            end
+        end
+    end
+    local maxb = GetFBMaxb(FB)
+    if b == maxb + 1 then return 20 end
+    if b == maxb + 2 then return 5 end
+    return (BG and BG.Maxi) or 22
 end
 
 -- 智能提取当前活跃表格总览数据（人均工资、分钱人数、账面总流水）
@@ -590,7 +612,7 @@ local function ProcessComboRecord(rawEntry, recordTbl, FB)
         for b = sub.bossStart, sub.bossEnd do
             local bTbl = recordTbl["boss" .. b]
             if type(bTbl) == "table" then
-                local maxRow = (BG.GetMaxi and BG.GetMaxi(FB, b)) or 22
+                local maxRow = GetFBMaxi(FB, b)
                 for i = 1, maxRow do
                     local zb = bTbl["zhuangbei" .. i]
                     local je = tonumber(bTbl["jine" .. i]) or 0
@@ -738,6 +760,11 @@ function WR.GetAllRecords()
         Hope = true, equip = true, buffCD = true, point = true, YYdb = true,
         auctionMSGhistory = true, MeetingHorn = true, MeetingHornWhisper = true,
         FilterClassItemDB = true, clearBiaoGeMoney = true,
+        MONEY = true, RaidCD = true, QuestCD = true, playerInfo = true,
+        duizhang = true, BossFrame = true, RaidTool = true, RaidGroups = true,
+        unitPriceDB = true, autoAuctionedSlots = true, auctionPreset = true,
+        bestPrice = true, TradeHistory = true, lootHistory = true,
+        roleOverviewNote = true, realmName = true,
     }
     if BiaoGe then
         for k, v in pairs(BiaoGe) do
@@ -819,7 +846,7 @@ function WR.GetAllRecords()
                         -- 如果历史记录中没有固化消费/补贴，尝试回退检查 (针对未清除名字的记录)
                         if mySpend == 0 and subsidy == 0 and penalty == 0 then
                             for b = 1, maxb do
-                                local maxRow = (BG.GetMaxi and BG.GetMaxi(FB, b)) or 22
+                                local maxRow = GetFBMaxi(FB, b)
                                 if record["boss" .. b] then
                                     for i = 1, maxRow do
                                         local buyer = record["boss" .. b]["maijia" .. i]
@@ -839,7 +866,7 @@ function WR.GetAllRecords()
                             end
                             local bZhiChu = maxb + 1
                             if record["boss" .. bZhiChu] then
-                                local maxRowZhiChu = (BG.GetMaxi and BG.GetMaxi(FB, bZhiChu)) or 20
+                                local maxRowZhiChu = GetFBMaxi(FB, bZhiChu)
                                 for i = 1, maxRowZhiChu do
                                     local buyer = record["boss" .. bZhiChu]["maijia" .. i]
                                     local cleanBuyer = buyer and buyer:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", "")
@@ -909,13 +936,14 @@ function WR.GetAllRecords()
         -- 若在副本内且尚未分钱 (wage == 0)，说明该副本处于开荒/打本中途，暂不计入报表；
         -- 一旦有了有效工资 (wage > 0)，无论是在副本内刚分完钱，还是已经打完出本，均立即作为活跃打工账单展示！
         if wage > 0 then
-            local trueRaidTime = (ns.GetTrueRaidTime and ns.GetTrueRaidTime(FB)) or (BiaoGe and BiaoGe[FB] and BiaoGe[FB].raidTime)
+            local trueRaidTime = tonumber((ns.GetTrueRaidTime and ns.GetTrueRaidTime(FB)) or (BiaoGe and BiaoGe[FB] and (BiaoGe[FB].raidTime or BiaoGe[FB].lastRaidTime)))
 
             -- 跨周与新打本自愈：检查表格内是否有本周的拍卖/掉落活动
             local hasThisWeekActivity = false
             if BiaoGe and BiaoGe[FB] and BiaoGe[FB].auctionLog and type(BiaoGe[FB].auctionLog) == "table" then
                 for _, aEntry in ipairs(BiaoGe[FB].auctionLog) do
                     local aTs = tonumber(aEntry.time) or tonumber(aEntry.timestamp)
+                    if aTs and aTs > 0 and (not trueRaidTime or aTs > trueRaidTime) then trueRaidTime = aTs end
                     if aTs and aTs >= curWeekStart then
                         hasThisWeekActivity = true
                         if not trueRaidTime or trueRaidTime < curWeekStart then
@@ -928,6 +956,7 @@ function WR.GetAllRecords()
             if not hasThisWeekActivity and BiaoGe and BiaoGe[FB] and BiaoGe[FB].lootHistory and type(BiaoGe[FB].lootHistory) == "table" then
                 for _, lEntry in ipairs(BiaoGe[FB].lootHistory) do
                     local lTs = tonumber(lEntry.timestamp) or tonumber(lEntry.time)
+                    if lTs and lTs > 0 and (not trueRaidTime or lTs > trueRaidTime) then trueRaidTime = lTs end
                     if lTs and lTs >= curWeekStart then
                         hasThisWeekActivity = true
                         if not trueRaidTime or trueRaidTime < curWeekStart then
@@ -957,6 +986,7 @@ function WR.GetAllRecords()
                 end
             end
 
+            trueRaidTime = tonumber(trueRaidTime) or time()
             local weekId = WR.GetCDWeekId(trueRaidTime)
             local sig = string.format("%s_%s_%d_%d", tostring(FB), tostring(weekId), wage, totalPeople)
             -- 仅当该 CD 周内历史存档中没有完全相同的记录时，才作为实时在途账单展示
@@ -996,7 +1026,7 @@ function WR.GetAllRecords()
                 local mySpends = {}
 
                 for b = 1, maxb do
-                    local maxRow = (BG.GetMaxi and BG.GetMaxi(FB, b)) or 22
+                    local maxRow = GetFBMaxi(FB, b)
                     for i = 1, maxRow do
                         local mj = (BG.Frame and BG.Frame[FB] and BG.Frame[FB]["boss" .. b] and BG.Frame[FB]["boss" .. b]["maijia" .. i])
                         local je = (BG.Frame and BG.Frame[FB] and BG.Frame[FB]["boss" .. b] and BG.Frame[FB]["boss" .. b]["jine" .. i])
@@ -1019,7 +1049,7 @@ function WR.GetAllRecords()
                     end
                 end
                 local bZhiChu = GetActiveZhiChuBoss(FB)
-                local maxRowZhiChu = (BG.GetMaxi and BG.GetMaxi(FB, bZhiChu)) or 20
+                local maxRowZhiChu = GetFBMaxi(FB, bZhiChu)
                 for i = 1, maxRowZhiChu do
                     local mj = (BG.Frame and BG.Frame[FB] and BG.Frame[FB]["boss" .. bZhiChu] and BG.Frame[FB]["boss" .. bZhiChu]["maijia" .. i])
                     local je = (BG.Frame and BG.Frame[FB] and BG.Frame[FB]["boss" .. bZhiChu] and BG.Frame[FB]["boss" .. bZhiChu]["jine" .. i])
@@ -1042,7 +1072,7 @@ function WR.GetAllRecords()
                     curSpend = adj.mySpend or curSpend
                     curPenalty = adj.penalty or curPenalty
                     grossMoney = adj.grossMoney or grossMoney
-                    trueRaidTime = adj.timestamp or trueRaidTime
+                    trueRaidTime = tonumber(adj.timestamp) or trueRaidTime or time()
                     if adj.charName and adj.charName ~= "" then
                         ownerName = adj.charName:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", "")
                         local accountChars = (ns.GetAccountCharacters and ns.GetAccountCharacters()) or {}
@@ -1120,6 +1150,8 @@ function WR.GetFilteredRecords()
     local curMonthKey = date("%Y-%m", curWeekStart)
 
     for i, r in ipairs(allRecords) do
+        local rTs = tonumber(r.timestamp) or time()
+        r.timestamp = rTs
         local matchTime = true
         if WR.curWeekFilter == "current" then
             matchTime = (r.timestamp >= curWeekStart and r.timestamp <= curWeekEnd)
@@ -2065,6 +2097,7 @@ function WR.UpdateUI()
         local mFrame = WR.GetOrCreateMonthHeader(monthIdx)
         mFrame.monthKey = m.monthKey
         mFrame.isCurrentMonth = m.isCurrentMonth
+        local isMCollapsed = WR.IsMonthCollapsed(m.monthKey, m.isCurrentMonth)
         UpdateArrowVisual(mFrame.arrow, isMCollapsed)
         mFrame.title:SetText(m.monthTitle)
         mFrame.tag:SetText(m.isCurrentMonth and "[本月]" or "")

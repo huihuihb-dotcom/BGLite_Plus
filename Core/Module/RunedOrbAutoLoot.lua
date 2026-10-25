@@ -1,5 +1,6 @@
 if BG.IsBlackListPlayer then return end
 local AddonName, ns = ...
+local AddTexture = ns.AddTexture or (BG and BG.AddTexture) or function() return "" end
 
 --------------------------------------------------------------------------------
 -- 符文宝珠独立自动分配模块 (RunedOrbAutoLoot)
@@ -7,21 +8,63 @@ local AddonName, ns = ...
 -- 特性：
 --   1. 独立双老板：与【橙锤碎片】完全解耦，分别指定不同人员，互不影响；
 --   2. 纯净指定：团长在拾取框上方专属【符文宝珠：未指定】按钮上，左键点选 40 人名单指定，右键清除；
---   3. 安全分配：仅当团长明确指定人员后，摸尸体或点击【一键分配】时才会自动将宝珠发放给该人员；未指定时绝不乱分。
+--   3. 拦截抢分：由于符文宝珠 (45087) 为非绑定紫装材料 (bindType == 0)，上游 BGLite 的 IsTrueLoot
+--      会将其视为普通装备并在 GiveLoot (0.10s) 中直接分给团长自己。本模块在已指定宝珠人员时，
+--      在原版 GiveLoot 执行期屏蔽其对 45087 的分配，随后由本模块独立精准发放给指定人员。
 --------------------------------------------------------------------------------
 
 local RUNED_ORB_ID = 45087 -- 符文宝珠
 local orbBuyer = nil       -- 团长通过按钮手动指定的买家/老板
 
 local function SafeGetItemID(link)
-    if not link then return nil end
+    if not link or type(link) ~= "string" then return nil end
     local id = link:match("item:(%d+)") or link:match("Hitem:(%d+)")
     return id and tonumber(id) or nil
 end
 
+local function ShortName(name)
+    if not name or type(name) ~= "string" or name == "" then return nil end
+    if BG and BG.GSN then
+        local ok, res = pcall(BG.GSN, name)
+        if ok and res and res ~= "" then return res end
+    end
+    return name:match("^([^-]+)") or name
+end
+
+local function SetOrbBuyer(name)
+    orbBuyer = name
+    if BiaoGe and type(BiaoGe) == "table" then
+        BiaoGe.runedOrbBuyer = name
+    end
+end
+
 -- 获取当前指定的宝珠人员
 local function GetEffectiveOrbBuyer()
-    return orbBuyer
+    if orbBuyer and orbBuyer ~= "" then
+        return orbBuyer
+    end
+    if BiaoGe and type(BiaoGe) == "table" and type(BiaoGe.runedOrbBuyer) == "string" and BiaoGe.runedOrbBuyer ~= "" then
+        orbBuyer = BiaoGe.runedOrbBuyer
+        return orbBuyer
+    end
+    return nil
+end
+
+-- 在候选人列表中查找目标玩家的序号 (必须遍历 1..40，兼容跨小队摆放及服务器后缀差异)
+local function FindCandidateIndex(slotIndex, targetBuyer)
+    if not slotIndex or not targetBuyer or targetBuyer == "" then return nil end
+    if not GetMasterLootCandidate then return nil end
+    local targetShort = ShortName(targetBuyer)
+    local maxCand = math.max(40, (GetNumGroupMembers and GetNumGroupMembers()) or 40)
+    for ci = 1, maxCand do
+        local cand = GetMasterLootCandidate(slotIndex, ci)
+        if cand and cand ~= "" then
+            if cand == targetBuyer or ShortName(cand) == targetShort then
+                return ci
+            end
+        end
+    end
+    return nil
 end
 
 -- 检查当前副本环境是否适用宝珠分配 (奥杜尔 mapID 603 或掉落中直接存在符文宝珠)
@@ -34,7 +77,7 @@ local function IsRunedOrbApplicable()
     if mapID == 603 then return true end
 
     -- 若尸体掉落中包含符文宝珠，同样适用
-    if GetNumLootItems and GetLootSlotLink then
+    if GetNumLootItems and GetLootSlotLink and LootSlotHasItem then
         local num = GetNumLootItems() or 0
         for li = 1, num do
             if LootSlotHasItem(li) then
@@ -48,46 +91,62 @@ local function IsRunedOrbApplicable()
     return false
 end
 
--- 执行宝珠的团队分配 (支持单尸体多宝珠依次平滑分发)
+local recentDispatchedSlot = {}
+
+-- 执行宝珠的团队分配 (支持单尸体多宝珠依次平滑分发，带单槽位防抖防止重复请求)
 local function DistributeRunedOrbs(targetBuyer)
-    if not IsMasterLooter() or not targetBuyer or targetBuyer == "" then return end
-    if not GetNumLootItems or not GetLootSlotLink then return end
+    pcall(function()
+        if not (IsMasterLooter and IsMasterLooter()) then return end
+        if not targetBuyer or targetBuyer == "" then return end
+        if not (GetNumLootItems and GetLootSlotLink and LootSlotHasItem and GiveMasterLoot) then return end
 
-    local orbSlots = {}
-    local numItems = GetNumLootItems() or 0
-    for li = 1, numItems do
-        if LootSlotHasItem(li) then
-            local link = GetLootSlotLink(li)
-            if link and SafeGetItemID(link) == RUNED_ORB_ID then
-                tinsert(orbSlots, li)
-            end
-        end
-    end
-
-    if #orbSlots == 0 then return end
-
-    local delay = 0
-    for _, slotIndex in ipairs(orbSlots) do
-        C_Timer.After(delay, function()
-            if not LootSlotHasItem(slotIndex) then return end
-            local link = GetLootSlotLink(slotIndex)
-            if link and SafeGetItemID(link) == RUNED_ORB_ID then
-                local numMembers = GetNumGroupMembers() or 0
-                for ci = 1, numMembers do
-                    local cand = GetMasterLootCandidate(slotIndex, ci)
-                    if cand == targetBuyer then
-                        GiveMasterLoot(slotIndex, ci)
-                        if DEFAULT_CHAT_FRAME then
-                            local buyerDisplay = (BG and BG.SetClassCFF and BG.SetClassCFF(targetBuyer)) or targetBuyer
-                            DEFAULT_CHAT_FRAME:AddMessage(format("|cff00BFFF[BGLite]|r 已将 %s 自动分配给 >%s<。", link or "符文宝珠", buyerDisplay))
-                        end
-                        break
-                    end
+        local orbSlots = {}
+        local numItems = GetNumLootItems() or 0
+        for li = 1, numItems do
+            if LootSlotHasItem(li) then
+                local link = GetLootSlotLink(li)
+                if link and SafeGetItemID(link) == RUNED_ORB_ID then
+                    tinsert(orbSlots, li)
                 end
             end
-        end)
-        delay = delay + 0.15
-    end
+        end
+
+        if #orbSlots == 0 then return end
+
+        local function GiveOrbAtSlot(slotIndex)
+            if not LootSlotHasItem(slotIndex) then return end
+            local link = GetLootSlotLink(slotIndex)
+            if not (link and SafeGetItemID(link) == RUNED_ORB_ID) then return end
+
+            local now = GetTime()
+            if recentDispatchedSlot[slotIndex] and (now - recentDispatchedSlot[slotIndex] < 0.8) then
+                return
+            end
+
+            local ci = FindCandidateIndex(slotIndex, targetBuyer)
+            if ci then
+                recentDispatchedSlot[slotIndex] = now
+                GiveMasterLoot(slotIndex, ci)
+                if DEFAULT_CHAT_FRAME then
+                    local buyerDisplay = (BG and BG.SetClassCFF and BG.SetClassCFF(targetBuyer)) or targetBuyer
+                    DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00BFFF[BGLite]|r 已将 %s 自动分配给 >%s<。", link or "符文宝珠", buyerDisplay))
+                end
+            end
+        end
+
+        local delay = 0
+        for _, slotIndex in ipairs(orbSlots) do
+            if delay == 0 then
+                GiveOrbAtSlot(slotIndex)
+            else
+                local sIdx = slotIndex
+                C_Timer.After(delay, function()
+                    pcall(GiveOrbAtSlot, sIdx)
+                end)
+            end
+            delay = delay + 0.15
+        end
+    end)
 end
 
 -- 2. 创建或更新拾取框上方的【符文宝珠】专属按钮
@@ -107,8 +166,9 @@ local function UpdateOrbButton()
         orbButton:SetText(titlePrefix .. "：" .. "|cffff0000未指定|r")
     end
 
-    local textWidth = orbButton:GetFontString():GetWidth() + 12
-    orbButton:SetWidth(max(textWidth, 120))
+    local fs = orbButton:GetFontString()
+    local textWidth = (fs and fs:GetWidth() or 108) + 12
+    orbButton:SetWidth(math.max(textWidth, 120))
 
     -- 动态重定位：确保与原有橙片按钮优雅纵向堆叠
     orbButton:ClearAllPoints()
@@ -201,12 +261,12 @@ local function ShowOrbRaidMemberFrame()
             btn:SetScript("OnMouseDown", function(self)
                 if self.playerName then
                     if BG and BG.PlaySound then BG.PlaySound(1) end
-                    orbBuyer = self.playerName
+                    SetOrbBuyer(self.playerName)
                     f:Hide()
                     UpdateOrbButton()
                     if DEFAULT_CHAT_FRAME then
                         local coloredName = (BG and BG.SetClassCFF and BG.SetClassCFF(self.playerName)) or self.playerName
-                        DEFAULT_CHAT_FRAME:AddMessage(format("|cff00BFFF[BGLite]|r 已指定【符文宝珠】专属分配给：%s（右键按钮可清除）。", coloredName))
+                        DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00BFFF[BGLite]|r 已指定【符文宝珠】专属分配给：%s（右键按钮可清除）。", coloredName))
                     end
                 end
             end)
@@ -284,7 +344,7 @@ local function GetOrCreateOrbButton()
             ShowOrbRaidMemberFrame()
         elseif button == "RightButton" then
             if rosterFrame then rosterFrame:Hide() end
-            orbBuyer = nil
+            SetOrbBuyer(nil)
             UpdateOrbButton()
             if DEFAULT_CHAT_FRAME then
                 DEFAULT_CHAT_FRAME:AddMessage("|cff00BFFF[BGLite]|r 已清除【符文宝珠】指定分配人员。")
@@ -317,45 +377,96 @@ end
 
 -- 3. 挂钩与事件驱动
 
--- 挂钩 BG.autoLootButton:GiveLoot：当团长点击【一键分配】时，分发宝珠给指定人员
+-- 包装 BG.autoLootButton.GiveLoot：
+-- 原版 BGLite 的 IsTrueLoot 将符文宝珠 (45087, bindType == 0) 判定为 true，
+-- 导致 GiveLoot 执行时会直接把符文宝珠分给团长自己 (BG.playerName)！
+-- 当已指定符文宝珠人员时，在原版 GiveLoot 执行期屏蔽其对 45087 的分配，随后调用 DistributeRunedOrbs 精准发放。
 local function HookAutoLootGiveLoot()
-    if BG and BG.autoLootButton and not BG.autoLootButton.orbHooked then
-        BG.autoLootButton.orbHooked = true
-        hooksecurefunc(BG.autoLootButton, "GiveLoot", function(self, onlyGiveGem)
-            if not IsMasterLooter() then return end
-            local buyer = GetEffectiveOrbBuyer()
-            if buyer then
-                DistributeRunedOrbs(buyer)
+    if not (BG and BG.autoLootButton) then return end
+    if not BG.autoLootButton.orbHooked then
+        local origGiveLoot = BG.autoLootButton.GiveLoot
+        if type(origGiveLoot) == "function" then
+            BG.autoLootButton.orbHooked = true
+            BG.autoLootButton.GiveLoot = function(self, onlyGiveGem, ...)
+                local buyer = GetEffectiveOrbBuyer()
+                if not onlyGiveGem and buyer and buyer ~= "" and IsMasterLooter and IsMasterLooter() and GiveMasterLoot then
+                    local origGiveMasterLoot = GiveMasterLoot
+                    GiveMasterLoot = function(slotIndex, candidateIndex)
+                        local ok, isOrb = pcall(function()
+                            local link = GetLootSlotLink and GetLootSlotLink(slotIndex)
+                            return link and SafeGetItemID(link) == RUNED_ORB_ID
+                        end)
+                        if ok and isOrb then
+                            -- 阻止原版 GiveLoot 将符文宝珠分给团长自己，留给下方 DistributeRunedOrbs 分给指定人员
+                            return
+                        end
+                        return origGiveMasterLoot(slotIndex, candidateIndex)
+                    end
+
+                    local ok, err = pcall(origGiveLoot, self, onlyGiveGem, ...)
+                    GiveMasterLoot = origGiveMasterLoot
+                    DistributeRunedOrbs(buyer)
+                    if not ok and err then
+                        error(err)
+                    end
+                    return
+                end
+                return origGiveLoot(self, onlyGiveGem, ...)
             end
+        end
+    end
+
+    if BG.autoLootButton.SPbutton and type(BG.autoLootButton.SPbutton.Update) == "function" and not BG.autoLootButton.SPbutton._orbUpdateHooked then
+        BG.autoLootButton.SPbutton._orbUpdateHooked = true
+        hooksecurefunc(BG.autoLootButton.SPbutton, "Update", function()
+            pcall(UpdateOrbButton)
         end)
     end
+end
+
+if BG and BG.Init2 then
+    BG.Init2(function()
+        pcall(HookAutoLootGiveLoot)
+    end)
 end
 
 -- 监听 LOOT_OPENED 与相关生命周期
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("PLAYER_LOGIN")
+watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
 watcher:RegisterEvent("LOOT_OPENED")
 watcher:RegisterEvent("LOOT_CLOSED")
 watcher:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 watcher:RegisterEvent("GROUP_ROSTER_UPDATE")
 
 watcher:SetScript("OnEvent", function(self, event, ...)
-    if event == "PLAYER_LOGIN" then
-        HookAutoLootGiveLoot()
+    if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
+        pcall(HookAutoLootGiveLoot)
+        if IsInRaid and not (IsInRaid(1) or IsInRaid()) then
+            SetOrbBuyer(nil)
+        end
     elseif event == "LOOT_OPENED" then
-        HookAutoLootGiveLoot()
-        if IsMasterLooter() and IsRunedOrbApplicable() then
+        wipe(recentDispatchedSlot)
+        pcall(HookAutoLootGiveLoot)
+        if IsMasterLooter and IsMasterLooter() and IsRunedOrbApplicable() then
             local btn = GetOrCreateOrbButton()
             if btn then
                 btn:Show()
                 UpdateOrbButton()
+                C_Timer.After(0.03, function()
+                    pcall(UpdateOrbButton)
+                end)
             end
 
             -- 若团长开启了【自动拾取全部】(autoAllLootToMe)，且明确指定了宝珠人员，摸尸时自动分配
+            -- (0.05s 抢在原版 0.10s GiveLoot 之前执行；0.15s 兜底有橙片未指定老板导致原版跳过 GiveLoot 的场景)
             if BiaoGe and BiaoGe.options and BiaoGe.options.autoAllLootToMe == 1 and not IsModifierKeyDown() then
                 local buyer = GetEffectiveOrbBuyer()
                 if buyer then
-                    C_Timer.After(0.12, function()
+                    C_Timer.After(0.05, function()
+                        DistributeRunedOrbs(buyer)
+                    end)
+                    C_Timer.After(0.15, function()
                         DistributeRunedOrbs(buyer)
                     end)
                 end
@@ -369,7 +480,7 @@ watcher:SetScript("OnEvent", function(self, event, ...)
         if rosterFrame then rosterFrame:Hide() end
     elseif event == "GROUP_ROSTER_UPDATE" then
         if not (IsInRaid and (IsInRaid(1) or IsInRaid())) then
-            orbBuyer = nil
+            SetOrbBuyer(nil)
         end
     end
 end)

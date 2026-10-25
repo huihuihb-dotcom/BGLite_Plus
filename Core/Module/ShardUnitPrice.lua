@@ -1,5 +1,6 @@
 if BG.IsBlackListPlayer then return end
 local AddonName, ns = ...
+local AddTexture = ns.AddTexture or (BG and BG.AddTexture) or function() return "" end
 
 --------------------------------------------------------------------------------
 -- 堆叠物品与橙片单价智能核算模块 (ShardUnitPrice)
@@ -14,11 +15,6 @@ local AddonName, ns = ...
 local TARGET_SHARD_ITEMS = {
     [45038]  = true, -- 瓦兰奈尔的碎片 (原版)
     [270187] = true, -- 瓦兰奈尔的碎片 (时光服)
-    [50274]  = true, -- 暗影霜碎片 (ICC)
-    [45087]  = true, -- 符文宝珠 (奥杜尔)
-    [47556]  = true, -- 十字军宝珠 (TOC)
-    [49908]  = true, -- 萨隆邪铁原始碎块 (ICC)
-    [22726]  = true, -- 碎裂的橙杖碎片 (NAXX)
 }
 
 local function SafeGetItemID(link)
@@ -40,7 +36,7 @@ local function GetSlotKey(FB, bossnum, i)
     return tostring(FB) .. "_" .. tostring(bossnum) .. "_" .. tostring(i)
 end
 
--- 检查某个表格行是否为支持单价计算的堆叠/碎片物品
+-- 检查某个表格行是否为支持单价计算的瓦兰奈尔的碎片
 local function IsRowEligible(zb)
     if not zb or not zb:GetText() then return false end
     local text = zb:GetText()
@@ -50,10 +46,7 @@ local function IsRowEligible(zb)
     if itemID and TARGET_SHARD_ITEMS[itemID] then
         return true, itemID
     end
-    if text:find("x%d+") then
-        return true, itemID
-    end
-    if text:find("碎片", 1, true) or text:find("宝珠", 1, true) then
+    if text:find("瓦兰奈尔的碎片", 1, true) then
         return true, itemID
     end
     return false
@@ -63,7 +56,14 @@ end
 local function EnsureDB()
     BiaoGe = BiaoGe or {}
     BiaoGe.unitPriceDB = BiaoGe.unitPriceDB or {}
-    return BiaoGe.unitPriceDB
+    local db = BiaoGe.unitPriceDB
+    if db.tradeTbl ~= nil then
+        db.tradeTbl = nil
+        for b = 1, 40 do
+            db["boss" .. b] = nil
+        end
+    end
+    return db
 end
 
 --------------------------------------------------------------------------------
