@@ -119,7 +119,7 @@ local function DistributeRunedOrbs(targetBuyer)
             if not (link and SafeGetItemID(link) == RUNED_ORB_ID) then return end
 
             local now = GetTime()
-            if recentDispatchedSlot[slotIndex] and (now - recentDispatchedSlot[slotIndex] < 0.8) then
+            if recentDispatchedSlot[slotIndex] and (now - recentDispatchedSlot[slotIndex] < 0.20) then
                 return
             end
 
@@ -375,21 +375,73 @@ local function GetOrCreateOrbButton()
     return orbButton
 end
 
+-- 运行时动态修补上游 BGLite 的掉落配置元数据 (零侵入)
+local function PatchBGLiteAutoLootInfo()
+    pcall(function()
+        if BG and BG.autoLoot and BG.autoLoot.info then
+            -- 解决 TOC (649) 十字军宝珠漏配 autoGive = true 导致摸尸无法自动分发的问题
+            if BG.autoLoot.info[649] and BG.autoLoot.info[649].gem then
+                BG.autoLoot.info[649].gem.autoGive = true
+            end
+        end
+    end)
+end
+
+-- 检查当前拾取框是否还有未分完的目标物品（精准过滤灰色杂物与不可交易任务道具）
+local function HasRemainingDistributableLoot()
+    if not (GetNumLootItems and LootSlotHasItem and GetLootSlotLink) then return false end
+    local num = GetNumLootItems() or 0
+    if num == 0 then return false end
+    local threshold = (GetLootThreshold and GetLootThreshold()) or 2
+    for li = 1, num do
+        if LootSlotHasItem(li) then
+            local link = GetLootSlotLink(li)
+            if link and SafeGetItemID(link) then
+                local itemID = SafeGetItemID(link)
+                -- 重点关注宝珠（奥杜尔符文宝珠 45087、TOC 十字军宝珠 47556）
+                if itemID == RUNED_ORB_ID or itemID == 47556 then
+                    return true
+                end
+                -- 其他普通装备：排除任务物品 (bindType == 4) 并符合拾取品质门槛
+                local _, _, quality, _, _, _, _, _, _, _, _, _, _, bindType = GetItemInfo(link)
+                if quality and quality >= threshold and bindType ~= 4 then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
 -- 3. 挂钩与事件驱动
 
 -- 包装 BG.autoLootButton.GiveLoot：
--- 原版 BGLite 的 IsTrueLoot 将符文宝珠 (45087, bindType == 0) 判定为 true，
--- 导致 GiveLoot 执行时会直接把符文宝珠分给团长自己 (BG.playerName)！
--- 当已指定符文宝珠人员时，在原版 GiveLoot 执行期屏蔽其对 45087 的分配，随后调用 DistributeRunedOrbs 精准发放。
+-- 1. 原版 BGLite 的 IsTrueLoot 将符文宝珠 (45087, bindType == 0) 判定为 true，
+--    导致 GiveLoot 执行时会直接把符文宝珠分给团长自己 (BG.playerName)！
+--    当已指定符文宝珠人员时，在原版 GiveLoot 执行期屏蔽其对 45087 的分配，优先发放给指定人员。
+-- 2. 彻底解决“一键分配漏掉宝珠，必须点第 2 次”的核心缺陷：
+--    - 优先先发老板宝珠（第一顺位指令）；
+--    - 随后发团长普通装备；
+--    - 统一通过 DoSafeDistribute 包装调用，杜绝重试时将符文宝珠误分给团长；
+--    - 挂载 0.25s / 0.60s 两次阶梯式自动补偿兜底 (Auto-Retry)：
+--      若拾取框仍开着且有宝珠/装备未分出，自动静默补发，用户绝对无需手动点第二次！
 local function HookAutoLootGiveLoot()
+    PatchBGLiteAutoLootInfo()
+
     if not (BG and BG.autoLootButton) then return end
     if not BG.autoLootButton.orbHooked then
         local origGiveLoot = BG.autoLootButton.GiveLoot
         if type(origGiveLoot) == "function" then
             BG.autoLootButton.orbHooked = true
-            BG.autoLootButton.GiveLoot = function(self, onlyGiveGem, ...)
+
+            -- 统一受保护的分配核心（无论是初次点击还是后续重试，严密防护）
+            local function DoSafeDistribute(instance, onlyGiveGem)
                 local buyer = GetEffectiveOrbBuyer()
                 if not onlyGiveGem and buyer and buyer ~= "" and IsMasterLooter and IsMasterLooter() and GiveMasterLoot then
+                    -- 1. 优先将符文宝珠第一顺位分发给指定人员（防原版装备并发截流）
+                    DistributeRunedOrbs(buyer)
+
+                    -- 2. 执行原版分配给团长，期间拦截符文宝珠分给团长
                     local origGiveMasterLoot = GiveMasterLoot
                     GiveMasterLoot = function(slotIndex, candidateIndex)
                         local ok, isOrb = pcall(function()
@@ -403,15 +455,45 @@ local function HookAutoLootGiveLoot()
                         return origGiveMasterLoot(slotIndex, candidateIndex)
                     end
 
-                    local ok, err = pcall(origGiveLoot, self, onlyGiveGem, ...)
+                    local ok, err = pcall(origGiveLoot, instance, onlyGiveGem)
                     GiveMasterLoot = origGiveMasterLoot
+
+                    -- 3. 再次加固符文宝珠分发
                     DistributeRunedOrbs(buyer)
+
                     if not ok and err then
                         error(err)
                     end
-                    return
+                else
+                    -- 普通/TOC/无独立宝珠老板场景：直接调用原版 GiveLoot
+                    pcall(origGiveLoot, instance, onlyGiveGem)
                 end
-                return origGiveLoot(self, onlyGiveGem, ...)
+            end
+
+            -- 执行带重试的自动补充分配
+            local function ScheduleAutoRetry(instance, retryCount)
+                if not (IsMasterLooter and IsMasterLooter()) then return end
+                retryCount = retryCount or 1
+                if retryCount > 2 then return end
+
+                local delay = (retryCount == 1) and 0.25 or 0.35
+                C_Timer.After(delay, function()
+                    local parent = ElvLootFrame or XLootFrame or LootFrame
+                    if parent and parent:IsShown() and IsMasterLooter and IsMasterLooter() then
+                        if HasRemainingDistributableLoot() then
+                            -- 安全重试，绝对不会发生符文宝珠误分给团长
+                            DoSafeDistribute(instance, false)
+                            ScheduleAutoRetry(instance, retryCount + 1)
+                        end
+                    end
+                end)
+            end
+
+            BG.autoLootButton.GiveLoot = function(self, onlyGiveGem, isInternalRetry, ...)
+                DoSafeDistribute(self, onlyGiveGem)
+                if not onlyGiveGem and not isInternalRetry and IsMasterLooter and IsMasterLooter() then
+                    ScheduleAutoRetry(self, 1)
+                end
             end
         end
     end
