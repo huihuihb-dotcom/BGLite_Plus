@@ -84,7 +84,8 @@
    - 在角色显示管理面板卡片右侧新增红叉删除按钮（`UI-GroupLoot-Pass-Up`），支持彻底删除废弃/改名角色的本地缓存数据；
    - **绝对防呆闭环**：严格禁止删除当前登录角色（按钮置灰 `SetDesaturated`、透明度 0.25 且 Tooltip 警示）；
    - **原生二次确认**：`BiaoGe_ConfirmDeleteRoleOverviewCharacter` 模态对话框防手抖误触；
-   - **14+张字典表深度清洗**：彻底清扫 `playerInfo`、`RaidCD`、`MONEY`、`equip`、`QuestCD`、`worldBossCD`、`tradeSkillCooldown`、`Hope`、`bag`、`accountName` 等，自动回收空父表保持存档极简。
+   - **14+张字典表深度清洗**：彻底清扫 `playerInfo`、`RaidCD`、`MONEY`、`equip`、`QuestCD`、`worldBossCD`、`tradeSkillCooldown`、`Hope`、`bag`、`accountName` 等，自动回收空父表保持存档极简；
+   - **入口与重载闭环**：设置面板入口重命名为【隐藏显示删除角色】；管理弹窗顶部新增「删除角色后需重载界面生效」醒目提示行及一键 `[立即重载]` 按钮。
 
 ### 3.4 历史账单与交易对账 (History / TradeHistory / TradeFix)
 1. **双浮窗协同**: 接入装备价格走势图 Hook 时完整补齐 `GameTooltip` 绘制链路，确保原生装备属性浮窗与右下角渐变价格走势图共存，严禁覆盖原生 Tooltip。

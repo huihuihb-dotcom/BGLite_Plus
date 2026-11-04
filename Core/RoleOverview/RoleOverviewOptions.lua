@@ -384,7 +384,7 @@ function BG.CreateRoleOverviewFilterFrame(parentBtn)
     end
 
     local f = CreateFrame("Frame", "BGRoleOverviewFilterFrame", UIParent, "BackdropTemplate")
-    f:SetSize(460, 480)
+    f:SetSize(460, 505)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     f:SetFrameStrata("HIGH")
     f:SetToplevel(true)
@@ -423,13 +423,36 @@ function BG.CreateRoleOverviewFilterFrame(parentBtn)
     -- 说明文字
     local subTitle = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     subTitle:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
-    subTitle:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -38)
+    subTitle:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -36)
     subTitle:SetText(BG.STC_dis(L["（勾选展示，取消隐藏；点击右侧红叉可彻底删除该角色本地缓存）"] or "（勾选展示，取消隐藏；点击右侧红叉可彻底删除该角色本地缓存）"))
+
+    -- 删除重载提示与立即重载按钮
+    local reloadTip = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    reloadTip:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
+    reloadTip:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -58)
+    reloadTip:SetText("|cffffaa00" .. (L["删除角色后需重载界面生效"] or "删除角色后需重载界面生效") .. "|r")
+
+    local btnReload = BG.CreateButton(f)
+    btnReload:SetSize(72, 20)
+    btnReload:SetPoint("LEFT", reloadTip, "RIGHT", 8, 0)
+    btnReload:SetText(L["立即重载"] or "立即重载")
+    btnReload:SetScript("OnClick", function()
+        BG.PlaySound(1)
+        ReloadUI()
+    end)
+    btnReload:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP", 0, 4)
+        GameTooltip:ClearLines()
+        GameTooltip:AddLine(L["立即重载"] or "立即重载", 1, 0.82, 0)
+        GameTooltip:AddLine("点击立即重载插件界面 (/reload)，使角色删除彻底生效。", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    btnReload:SetScript("OnLeave", GameTooltip_Hide)
 
     -- 搜索框
     local searchBox = CreateFrame("EditBox", nil, f, "SearchBoxTemplate")
     searchBox:SetSize(140, 22)
-    searchBox:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -60)
+    searchBox:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -84)
     searchBox:SetAutoFocus(false)
     searchBox.Instructions:SetText(L["搜索..."])
 
@@ -451,7 +474,7 @@ function BG.CreateRoleOverviewFilterFrame(parentBtn)
 
     -- 滚动区域
     local scrollFrame = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -92)
+    scrollFrame:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -114)
     scrollFrame:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -32, 44)
 
     local scrollContent = CreateFrame("Frame", nil, scrollFrame)
@@ -1034,9 +1057,9 @@ function ns.InitRoleOverviewOptions()
     tRoleFilter:SetText(L["显示/隐藏角色："])
 
     local btnManageRoles = BG.CreateButton(content)
-    btnManageRoles:SetSize(110, 22)
+    btnManageRoles:SetSize(135, 22)
     btnManageRoles:SetPoint("LEFT", tRoleFilter, "RIGHT", 5, 0)
-    btnManageRoles:SetText(L["管理角色显示"])
+    btnManageRoles:SetText(L["隐藏显示删除角色"] or "隐藏显示删除角色")
 
     local txtRoleFilterStatus = content:CreateFontString()
     txtRoleFilterStatus:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
