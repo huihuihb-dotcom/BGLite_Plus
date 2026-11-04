@@ -20,49 +20,55 @@ _G.RaidCD = RaidCD
 -- 3) 团队战略/大抬血技能：按需可选。
 RaidCD.SPELLS = {
     -- 圣骑士 (PALADIN)
-    { id = 64205, name = "神圣牺牲", class = "PALADIN", cd = 120, category = "raid",     default = true,  icon = 236254, desc = "全团20%伤害转移，团本大减伤" },
-    { id = 31821, name = "光环掌握", class = "PALADIN", cd = 120, category = "raid",     default = false, icon = 135872, desc = "增强当前光环效果并免疫沉默打断，团队抗性大减伤" },
-    { id = 6940,  name = "牺牲之手", class = "PALADIN", cd = 120, category = "external", default = false, icon = 135966, desc = "单体转移30%伤害，交接保T" },
-    { id = 10278, name = "保护之手", class = "PALADIN", cd = 300, category = "external", default = false, icon = 135964, desc = "物理免疫10秒，救法系/消物理Debuff" },
-    { id = 1038,  name = "拯救之手", class = "PALADIN", cd = 120, category = "external", default = false, icon = 135967, desc = "降仇恨防OT，插雕文自身20%减伤" },
-    { id = 642,   name = "圣盾术",   class = "PALADIN", cd = 300, category = "tank",     default = false, icon = 135896, desc = "完全无敌，消层/防猝死" },
-    { id = 498,   name = "圣佑术",   class = "PALADIN", cd = 180, category = "tank",     default = false, icon = 135897, desc = "防骑50%大盾墙，硬抗BOSS大招" },
-    { id = 48788, name = "圣疗术",   class = "PALADIN", cd = 1200,category = "external", default = false, icon = 135928, desc = "瞬间回满生命+护甲加成，救命大招" },
+    { id = 64205, name = "神圣牺牲", class = "PALADIN", cd = 120, category = "raid",     default = true,  icon = 236254 },
+    { id = 31821, name = "光环掌握", class = "PALADIN", cd = 120, category = "raid",     default = false, icon = 135872 },
+    { id = 6940,  name = "牺牲之手", class = "PALADIN", cd = 120, category = "external", default = false, icon = 135966 },
+    { id = 10278, name = "保护之手", class = "PALADIN", cd = 300, category = "external", default = false, icon = 135964 },
+    { id = 1038,  name = "拯救之手", class = "PALADIN", cd = 120, category = "external", default = false, icon = 135967 },
+    { id = 642,   name = "圣盾术",   class = "PALADIN", cd = 300, category = "tank",     default = false, icon = 135896 },
+    { id = 498,   name = "圣佑术",   class = "PALADIN", cd = 180, category = "tank",     default = false, icon = 135897 },
+    { id = 48788, name = "圣疗术",   class = "PALADIN", cd = 1200,category = "external", default = false, icon = 135928 },
 
     -- 牧师 (PRIEST)
-    { id = 33206, name = "痛苦压制", class = "PRIEST", cd = 180, category = "external", default = true,  icon = 135936, desc = "戒律牧40%单体高额减伤" },
-    { id = 47788, name = "守护之魂", class = "PRIEST", cd = 180, category = "external", default = false,  icon = 237542, desc = "神牧翅膀，免死并回血50%" },
-    { id = 64843, name = "神圣赞美诗", class = "PRIEST", cd = 480, category = "raid",   default = false, icon = 237540, desc = "全团持续高额抬血" },
-    { id = 64901, name = "希望圣歌", class = "PRIEST", cd = 360, category = "raid",     default = false, icon = 237541, desc = "全团回蓝与提升法力上限" },
+    { id = 33206, name = "痛苦压制", class = "PRIEST", cd = 180, category = "external", default = true,  icon = 135936 },
+    { id = 47788, name = "守护之魂", class = "PRIEST", cd = 180, category = "external", default = false, icon = 237542 },
+    { id = 64843, name = "神圣赞美诗", class = "PRIEST", cd = 480, category = "raid",   default = false, icon = 237540 },
+    { id = 64901, name = "希望圣歌", class = "PRIEST", cd = 360, category = "raid",     default = false, icon = 237541 },
 
     -- 德鲁伊 (DRUID)
-    { id = 22812, name = "树皮术",   class = "DRUID",  cd = 60,  category = "tank",     default = true,  icon = 136034, desc = "奶德/熊德自身20%减伤防打断" },
-    { id = 61336, name = "生存本能", class = "DRUID",  cd = 180, category = "tank",     default = false, icon = 236169, desc = "熊坦自身保命，提升30%生命上限" },
-    { id = 48477, name = "复生",     class = "DRUID",  cd = 600, category = "raid",     default = true,  icon = 136080, desc = "德鲁伊战斗中复活队友 (战复)" },
-    { id = 48447, name = "宁静",     class = "DRUID",  cd = 600, category = "raid",     default = true,  icon = 136077, desc = "全团高频回血救急" },
+    { id = 22812, name = "树皮术",   class = "DRUID",  cd = 60,  category = "tank",     default = true,  icon = 136034 },
+    { id = 61336, name = "生存本能", class = "DRUID",  cd = 180, category = "tank",     default = false, icon = 236169 },
+    { id = 48477, name = "复生",     class = "DRUID",  cd = 600, category = "raid",     default = true,  icon = 136080 },
+    { id = 29166, name = "激活",     class = "DRUID",  cd = 180, category = "raid",     default = true,  icon = 136048 },
+    { id = 48447, name = "宁静",     class = "DRUID",  cd = 600, category = "raid",     default = true,  icon = 136077 },
 
     -- 战士 (WARRIOR)
-    { id = 871,   name = "盾墙",     class = "WARRIOR", cd = 300, category = "tank",     default = true,  icon = 132362, desc = "防战核心大减伤 (60%减伤)" },
-    { id = 12975, name = "破釜沉舟", class = "WARRIOR", cd = 180, category = "tank",     default = true,  icon = 132294, desc = "生命上限提升30%自救" },
-    { id = 1282056, name = "集结呐喊", class = "WARRIOR", cd = 180, category = "raid",     default = false, icon = 538565, desc = "全团临时提升生命上限" },
+    { id = 871,   name = "盾墙",     class = "WARRIOR", cd = 300, category = "tank",     default = true,  icon = 132362 },
+    { id = 12975, name = "破釜沉舟", class = "WARRIOR", cd = 180, category = "tank",     default = true,  icon = 132294 },
+    { id = 1282056, name = "集结呐喊", class = "WARRIOR", cd = 180, category = "raid",   default = false, icon = 538565 },
 
     -- 死亡骑士 (DEATHKNIGHT)
-    { id = 48792, name = "冰封之韧", class = "DEATHKNIGHT", cd = 120, category = "tank", default = true,  icon = 237527, desc = "DK大盾墙，50%减伤且免疫昏迷" },
-    { id = 55233, name = "吸血鬼之血", class = "DEATHKNIGHT", cd = 60, category = "tank", default = true, icon = 136168, desc = "生命上限与受治疗效果提升" },
-    { id = 48707, name = "反魔法护罩", class = "DEATHKNIGHT", cd = 45, category = "tank", default = true, icon = 136120, desc = "DK绿坝，大额吸收魔法伤害" },
-    { id = 51052, name = "反魔法领域", class = "DEATHKNIGHT", cd = 120, category = "raid", default = true, icon = 237510, desc = "大罩子，全团范围魔法减伤" },
-    { id = 48982, name = "符文分流", class = "DEATHKNIGHT", cd = 60, category = "tank", default = false, icon = 237530, desc = "鲜血分流自回血" },
-    { id = 42650, name = "亡者大军", class = "DEATHKNIGHT", cd = 600, category = "raid", default = false, icon = 237511, desc = "大军嘲讽控场与引导免伤" },
+    { id = 48792, name = "冰封之韧", class = "DEATHKNIGHT", cd = 120, category = "tank", default = true,  icon = 237527 },
+    { id = 55233, name = "吸血鬼之血", class = "DEATHKNIGHT", cd = 60, category = "tank", default = true, icon = 136168 },
+    { id = 48707, name = "反魔法护罩", class = "DEATHKNIGHT", cd = 45, category = "tank", default = true, icon = 136120 },
+    { id = 51052, name = "反魔法领域", class = "DEATHKNIGHT", cd = 120, category = "raid", default = true, icon = 237510 },
+    { id = 48982, name = "符文分流", class = "DEATHKNIGHT", cd = 60, category = "tank", default = false, icon = 237530 },
+    { id = 42650, name = "亡者大军", class = "DEATHKNIGHT", cd = 600, category = "raid", default = false, icon = 237511 },
 
     -- 萨满祭司 (SHAMAN)
-    { id = 2825,  name = "嗜血",     class = "SHAMAN", cd = 300, category = "raid",     default = true,  icon = 136012, desc = "部落核心爆发急速提升" },
-    { id = 32182, name = "英勇",     class = "SHAMAN", cd = 300, category = "raid",     default = true,  icon = 135963, desc = "联盟核心爆发急速提升" },
-    { id = 16190, name = "法力之潮图腾", class = "SHAMAN", cd = 300, category = "raid", default = true,  icon = 135861, desc = "全团法力值大回蓝图腾" },
+    { id = 2825,  name = "嗜血",     class = "SHAMAN", cd = 300, category = "raid",     default = true,  icon = 136012 },
+    { id = 32182, name = "英勇",     class = "SHAMAN", cd = 300, category = "raid",     default = true,  icon = 135963 },
+    { id = 16190, name = "法力之潮图腾", class = "SHAMAN", cd = 300, category = "raid", default = true,  icon = 135861 },
+    { id = 20608, name = "复生",     class = "SHAMAN", cd = 1800,category = "raid",     default = false, icon = 136070 },
+
+    -- 术士 (WARLOCK)
+    { id = 20707, name = "灵魂石",   class = "WARLOCK", cd = 900, category = "raid",    default = false, icon = 136210 },
 }
 
 -- 建立索引加速查询
 RaidCD.spellByName = {}
 RaidCD.spellById = {}
+RaidCD.spellByClassAndName = {}
 for _, def in ipairs(RaidCD.SPELLS) do
     local sName, _, sIcon = GetSpellInfo(def.id)
     if sName and sName ~= "" then
@@ -73,6 +79,15 @@ for _, def in ipairs(RaidCD.SPELLS) do
     end
     RaidCD.spellById[def.id] = def
     RaidCD.spellByName[def.name] = def
+    if def.class then
+        RaidCD.spellByClassAndName[def.class .. "_" .. def.name] = def
+    end
+    -- 兼容术士制造/使用灵魂石等关联法术ID
+    if def.id == 20707 then
+        RaidCD.spellById[47883] = def -- 制造特级灵魂石
+        RaidCD.spellById[27239] = def -- 制造强效灵魂石
+        RaidCD.spellById[20765] = def -- 制造特效灵魂石
+    end
 end
 
 -- 默认自动勾选人员的职业白名单 (萨满不默认监控，由用户按需在网格中手动勾选)
@@ -284,8 +299,12 @@ function RaidCD.IsPlayerMonitored(name, class)
             -- 死骑：血DK(坦)默认监控；纯输出自动排除
             return (spec == "鲜血" or role == "tank")
         elseif class == "SHAMAN" then
-            -- 萨满：奶萨默认监控
-            return (spec == "恢复" or role == "healer")
+            -- 萨满：奶萨默认监控；若勾选了复生/嗜血等全职业技能则全系监控
+            if spec == "恢复" or role == "healer" then return true end
+            return (RaidCD.IsSpellEnabled(20608) or RaidCD.IsSpellEnabled(2825) or RaidCD.IsSpellEnabled(32182))
+        elseif class == "WARLOCK" then
+            -- 术士：若开启了灵魂石监控，则自动纳入监控人员
+            return RaidCD.IsSpellEnabled(20707)
         end
         return (role == "tank" or role == "healer")
     end
@@ -769,10 +788,16 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
         local timestamp, subEvent, hideCaster, sourceGUID, sourceName, sourceFlags, sourceRaidFlags, destGUID, destName, destFlags, destRaidFlags, spellId, spellName = CombatLogGetCurrentEventInfo()
 
         if subEvent == "SPELL_CAST_SUCCESS" and sourceName then
-            local def = RaidCD.spellById[spellId] or RaidCD.spellByName[spellName]
+            local cleanCaster = CleanPlayerName(sourceName)
+            local class = RaidCD.GetPlayerClass(cleanCaster)
+            local def = RaidCD.spellById[spellId]
+            if not def and spellName then
+                if class and RaidCD.spellByClassAndName then
+                    def = RaidCD.spellByClassAndName[class .. "_" .. spellName]
+                end
+                def = def or RaidCD.spellByName[spellName]
+            end
             if def and RaidCD.IsSpellEnabled(def.id) then
-                local cleanCaster = CleanPlayerName(sourceName)
-                local class = RaidCD.GetPlayerClass(cleanCaster)
                 if RaidCD.IsPlayerMonitored(cleanCaster, class) then
                     RaidCD.StartCooldown(cleanCaster, def.id, def.cd)
                 end
@@ -1782,7 +1807,7 @@ function RaidCD.ToggleConfigModal()
 
     if not configModal then
         local f = CreateFrame("Frame", "BG_RaidCDConfigModal", UIParent, "BackdropTemplate")
-        f:SetSize(760, 500)
+        f:SetSize(760, 540)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 10)
         f:SetFrameStrata("FULLSCREEN_DIALOG")
         f:EnableMouse(true)
@@ -1808,7 +1833,7 @@ function RaidCD.ToggleConfigModal()
         local subTip = f:CreateFontString(nil, "OVERLAY")
         subTip:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
         subTip:SetPoint("TOPLEFT", 16, -32)
-        subTip:SetText(BG.STC_dis("左栏：圣骑士 / 牧师 / 德鲁伊    |    右栏：战士 / 死亡骑士 / 萨满祭司    (鼠标悬停查看技能官方详情)"))
+        subTip:SetText(BG.STC_dis("左栏：圣骑士 / 牧师 / 德鲁伊    |    右栏：战士 / 死骑 / 萨满 / 术士    (鼠标悬停查看技能官方详情)"))
 
         local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
         closeBtn:SetPoint("TOPRIGHT", -4, -4)
@@ -1819,17 +1844,18 @@ function RaidCD.ToggleConfigModal()
 
         local columns = {
             { x = 18,  classes = { "PALADIN", "PRIEST", "DRUID" } },
-            { x = 390, classes = { "WARRIOR", "DEATHKNIGHT", "SHAMAN" } },
+            { x = 390, classes = { "WARRIOR", "DEATHKNIGHT", "SHAMAN", "WARLOCK" } },
         }
 
         local isAlliance = (UnitFactionGroup and UnitFactionGroup("player") == "Alliance")
         local classTitles = {
             PALADIN = "圣骑士 (Paladin) - 核心减伤与手推",
             PRIEST = "牧师 (Priest) - 单体减伤与赞美诗",
-            DRUID = "德鲁伊 (Druid) - 树皮/本能与战复",
+            DRUID = "德鲁伊 (Druid) - 树皮/本能/战复与激活",
             WARRIOR = "战士 (Warrior) - 盾墙与破釜沉舟",
             DEATHKNIGHT = "死亡骑士 (Death Knight) - 冰韧/绿坝与大罩",
-            SHAMAN = isAlliance and "萨满祭司 (Shaman) - 英勇与法力潮" or "萨满祭司 (Shaman) - 嗜血与法力潮",
+            SHAMAN = isAlliance and "萨满祭司 (Shaman) - 英勇/法力潮与复生" or "萨满祭司 (Shaman) - 嗜血/法力潮与复生",
+            WARLOCK = "术士 (Warlock) - 灵魂石",
         }
 
         for _, colInfo in ipairs(columns) do

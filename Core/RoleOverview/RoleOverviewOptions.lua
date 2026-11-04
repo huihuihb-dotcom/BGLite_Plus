@@ -256,6 +256,124 @@ function BG.GetAllRoleOverviewCharacters()
     return chars
 end
 
+function BG.DeleteRoleOverviewCharacter(rID, pName)
+    if not rID or not pName or pName == "" then return false, "INVALID_ARGS" end
+
+    -- 绝对防呆保护：严禁删除当前正在登录的角色
+    local curRealmID = GetRealmID()
+    local curPlayer = UnitName("player")
+    if rID == curRealmID and pName == curPlayer then
+        return false, "CURRENT_PLAYER"
+    end
+
+    local dbs = {}
+    if BiaoGe then
+        tinsert(dbs, BiaoGe)
+    end
+    if BiaoGeAccounts then
+        tinsert(dbs, BiaoGeAccounts)
+    end
+
+    -- 遍历角色维度的全部持久化数据表并彻底清理
+    local subTables = {
+        "playerInfo",
+        "RaidCD",
+        "MONEY",
+        "PlayerItemsLevel",
+        "equip",
+        "tradeSkillCooldown",
+        "worldBossCD",
+        "QuestCD",
+        "roleOverviewNote",
+        "roleOverviewHideRoles",
+        "bag",
+        "Hope",
+        "FilterClassItemDB",
+        "bestPrice",
+    }
+
+    for _, db in ipairs(dbs) do
+        for _, sub in ipairs(subTables) do
+            if db[sub] and db[sub][rID] and db[sub][rID][pName] ~= nil then
+                db[sub][rID][pName] = nil
+                -- 如果当前服务器下角色数据已清空，释放空父表以保持存档整洁
+                if next(db[sub][rID]) == nil then
+                    db[sub][rID] = nil
+                end
+            end
+        end
+
+        -- 清理多账号子账号索引: db.accountName[acc][rID][pName]
+        if db.accountName and type(db.accountName) == "table" then
+            for accName, accRealms in pairs(db.accountName) do
+                if type(accRealms) == "table" and accRealms[rID] and accRealms[rID][pName] ~= nil then
+                    accRealms[rID][pName] = nil
+                    if next(accRealms[rID]) == nil then
+                        accRealms[rID] = nil
+                    end
+                end
+            end
+        end
+
+        -- 清理自定义排序: db.RoleOverviewSort[rID]
+        if db.RoleOverviewSort and db.RoleOverviewSort[rID] and type(db.RoleOverviewSort[rID]) == "table" then
+            local sortTbl = db.RoleOverviewSort[rID]
+            for idx = #sortTbl, 1, -1 do
+                local item = sortTbl[idx]
+                if (type(item) == "table" and item.player == pName) or (type(item) == "string" and item == pName) then
+                    tremove(sortTbl, idx)
+                end
+            end
+            if #sortTbl == 0 then
+                db.RoleOverviewSort[rID] = nil
+            end
+        end
+    end
+
+    return true
+end
+
+function BG.ConfirmDeleteRoleOverviewCharacter(rID, pName, colorplayer, onDeletedCallback)
+    local curRealmID = GetRealmID()
+    local curPlayer = UnitName("player")
+    if rID == curRealmID and pName == curPlayer then
+        print(format("|cff00BFFF[BiaoGe]|r |cffff0000" .. (L["无法删除当前正在登录的角色！"] or "无法删除当前正在登录的角色！") .. "|r"))
+        BG.PlaySound(2)
+        return
+    end
+
+    local popupName = "BiaoGe_ConfirmDeleteRoleOverviewCharacter"
+    if not StaticPopupDialogs[popupName] then
+        StaticPopupDialogs[popupName] = {
+            text = (L["确定要彻底删除角色 %s 的所有缓存数据吗？\n|cffff4444（此操作不可撤销！将清空该角色的CD、装备、货币快照等数据）|r"] or "确定要彻底删除角色 %s 的所有缓存数据吗？\n|cffff4444（此操作不可撤销！将清空该角色的CD、装备、货币快照等数据）|r"),
+            button1 = YES,
+            button2 = NO,
+            timeout = 0,
+            whileDead = true,
+            hideOnEscape = true,
+            OnAccept = function(self, data)
+                if data and data.realmID and data.player then
+                    local success, err = BG.DeleteRoleOverviewCharacter(data.realmID, data.player)
+                    if success then
+                        local nameStr = data.colorplayer or data.player
+                        print(format("|cff00BFFF[BiaoGe]|r " .. (L["已删除角色数据：%s"] or "已删除角色数据：%s"), nameStr))
+                        BG.PlaySound(1)
+                        if data.callback then
+                            data.callback()
+                        end
+                    end
+                end
+            end,
+        }
+    end
+    StaticPopup_Show(popupName, colorplayer or pName, nil, {
+        realmID = rID,
+        player = pName,
+        colorplayer = colorplayer,
+        callback = onDeletedCallback,
+    })
+end
+
 function BG.CreateRoleOverviewFilterFrame(parentBtn)
     if BG.RoleOverviewFilterFrame then
         BG.RoleOverviewFilterFrame:Show()
@@ -306,7 +424,7 @@ function BG.CreateRoleOverviewFilterFrame(parentBtn)
     local subTitle = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     subTitle:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
     subTitle:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -38)
-    subTitle:SetText(BG.STC_dis(L["（勾选的角色将在角色总览中展示，未勾选的将被隐藏）"]))
+    subTitle:SetText(BG.STC_dis(L["（勾选展示，取消隐藏；点击右侧红叉可彻底删除该角色本地缓存）"] or "（勾选展示，取消隐藏；点击右侧红叉可彻底删除该角色本地缓存）"))
 
     -- 搜索框
     local searchBox = CreateFrame("EditBox", nil, f, "SearchBoxTemplate")
@@ -430,17 +548,26 @@ function BG.CreateRoleOverviewFilterFrame(parentBtn)
                 icon:SetPoint("LEFT", cb, "RIGHT", 2, 0)
                 row.icon = icon
 
-                local nameText = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-                nameText:SetFont(BIAOGE_TEXT_FONT, 13, "OUTLINE")
-                nameText:SetPoint("LEFT", icon, "RIGHT", 4, 0)
-                nameText:SetJustifyH("LEFT")
-                row.nameText = nameText
+                local delBtn = CreateFrame("Button", nil, row)
+                delBtn:SetSize(15, 15)
+                delBtn:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+                delBtn:SetNormalTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
+                delBtn:SetHighlightTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Highlight")
+                row.delBtn = delBtn
 
                 local infoText = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
                 infoText:SetFont(BIAOGE_TEXT_FONT, 11, "OUTLINE")
-                infoText:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+                infoText:SetPoint("RIGHT", delBtn, "LEFT", -4, 0)
                 infoText:SetJustifyH("RIGHT")
                 row.infoText = infoText
+
+                local nameText = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+                nameText:SetFont(BIAOGE_TEXT_FONT, 13, "OUTLINE")
+                nameText:SetPoint("LEFT", icon, "RIGHT", 4, 0)
+                nameText:SetPoint("RIGHT", infoText, "LEFT", -2, 0)
+                nameText:SetJustifyH("LEFT")
+                nameText:SetWordWrap(false)
+                row.nameText = nameText
 
                 row:SetScript("OnEnter", function(self)
                     self:SetBackdropColor(0.25, 0.25, 0.25, 0.9)
@@ -460,6 +587,37 @@ function BG.CreateRoleOverviewFilterFrame(parentBtn)
                 row:SetScript("OnClick", function(self)
                     self.cb:Click()
                 end)
+
+                delBtn:SetScript("OnClick", function(self)
+                    local parentRow = self:GetParent()
+                    local charData = parentRow.charData
+                    if not charData then return end
+                    local colorplayer = parentRow.colorplayer or charData.player
+                    BG.ConfirmDeleteRoleOverviewCharacter(charData.realmID, charData.player, colorplayer, function()
+                        RefreshRoleOverview()
+                        RefreshFilterList()
+                        if BG.RefreshRoleOverviewOptions then
+                            BG.RefreshRoleOverviewOptions()
+                        end
+                    end)
+                end)
+
+                delBtn:SetScript("OnEnter", function(self)
+                    local parentRow = self:GetParent()
+                    local charData = parentRow.charData
+                    if not charData then return end
+                    local isCur = (charData.player == UnitName("player") and charData.realmID == GetRealmID())
+                    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                    GameTooltip:ClearLines()
+                    if isCur then
+                        GameTooltip:AddLine(L["无法删除当前正在登录的角色"], 1, 0.2, 0.2)
+                    else
+                        GameTooltip:AddLine(L["彻底删除角色数据"], 1, 0.2, 0.2)
+                        GameTooltip:AddLine(L["清空该角色的副本CD、装备及货币快照等本地缓存。\n|cffff4444注意：此操作不可撤销！|r"], 0.8, 0.8, 0.8, true)
+                    end
+                    GameTooltip:Show()
+                end)
+                delBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
                 cb:SetScript("OnClick", function(self)
                     local parentRow = self:GetParent()
@@ -485,6 +643,19 @@ function BG.CreateRoleOverviewFilterFrame(parentBtn)
             end
 
             row.charData = c
+            local isCurrentChar = (c.player == curPlayer and c.realmID == curRealmID)
+            if isCurrentChar then
+                row.delBtn:Disable()
+                local normalTex = row.delBtn:GetNormalTexture()
+                if normalTex then normalTex:SetDesaturated(true) end
+                row.delBtn:SetAlpha(0.25)
+            else
+                row.delBtn:Enable()
+                local normalTex = row.delBtn:GetNormalTexture()
+                if normalTex then normalTex:SetDesaturated(false) end
+                row.delBtn:SetAlpha(1.0)
+            end
+
             local col = (i - 1) % cols
             local rIndex = math.floor((i - 1) / cols)
             row:SetPoint("TOPLEFT", scrollContent, "TOPLEFT", startX + col * (cardW + gapX), startY - rIndex * (cardH + gapY))
@@ -501,12 +672,15 @@ function BG.CreateRoleOverviewFilterFrame(parentBtn)
             if c.isAccounts then
                 pName = pName .. "*"
             end
-            row.nameText:SetText("|c" .. hex .. pName .. "|r")
+            local coloredName = "|c" .. hex .. pName .. "|r"
+            row.colorplayer = coloredName
+            row.nameText:SetText(coloredName)
 
             local talentTex
             if c.class and c.talent and BG.GetTalentTex then
                 talentTex = BG.GetTalentTex(c.class, c.talent)
             end
+            row.nameText:ClearAllPoints()
             if talentTex then
                 row.icon:SetTexture(talentTex)
                 row.icon:Show()
@@ -515,6 +689,7 @@ function BG.CreateRoleOverviewFilterFrame(parentBtn)
                 row.icon:Hide()
                 row.nameText:SetPoint("LEFT", row.cb, "RIGHT", 4, 0)
             end
+            row.nameText:SetPoint("RIGHT", row.infoText, "LEFT", -2, 0)
 
             local lvlStr = ""
             if c.iLevel and c.iLevel > 0 then

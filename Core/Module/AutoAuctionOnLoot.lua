@@ -965,6 +965,14 @@ function AutoAuctionOnLoot.IsItemAutoEnabled(itemID, FB)
         end
         local priceNum = tonumber(presetMoney) or 0
         if priceNum <= 0 then
+            -- 友善提示（带防刷屏节流，5秒内同件装备最多提示1次）
+            if not AutoAuctionOnLoot._noPriceNoticeThrottle then AutoAuctionOnLoot._noPriceNoticeThrottle = {} end
+            local now = GetTime()
+            if not AutoAuctionOnLoot._noPriceNoticeThrottle[idNum] or (now - AutoAuctionOnLoot._noPriceNoticeThrottle[idNum] > 5) then
+                AutoAuctionOnLoot._noPriceNoticeThrottle[idNum] = now
+                local displayLink = link or (name and ("[" .. name .. "]")) or ("item:" .. idNum)
+                DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00BFFF[BGLite 自动拍卖]|r 装备 %s 因未配置预设起拍价已转为人工拍卖（可在【预设价格】面板中配置底价）。", displayLink))
+            end
             return false -- 无预设起拍底价，默认不自动开拍，保留人工处理！
         end
     end

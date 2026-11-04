@@ -266,7 +266,10 @@ function ns.InitAuctionPresetModule()
         local altFB = GetAltFB(fb)
 
         local function Apply(targetFB)
-            if not targetFB or not BiaoGe.auctionPreset or not BiaoGe.auctionPreset[targetFB] then return end
+            if not targetFB or not BiaoGe then return end
+            BiaoGe.auctionPreset = BiaoGe.auctionPreset or {}
+            BiaoGe.auctionPreset[targetFB] = BiaoGe.auctionPreset[targetFB] or {}
+            BiaoGe.auctionPreset[targetFB].money = BiaoGe.auctionPreset[targetFB].money or {}
             local mDB = BiaoGe.auctionPreset[targetFB].money
             if not mDB then return end
             if num and num > 0 then
@@ -298,7 +301,10 @@ function ns.InitAuctionPresetModule()
         local altFB = GetAltFB(fb)
 
         local function Apply(targetFB)
-            if not targetFB or not BiaoGe.auctionPreset or not BiaoGe.auctionPreset[targetFB] then return end
+            if not targetFB or not BiaoGe then return end
+            BiaoGe.auctionPreset = BiaoGe.auctionPreset or {}
+            BiaoGe.auctionPreset[targetFB] = BiaoGe.auctionPreset[targetFB] or {}
+            BiaoGe.auctionPreset[targetFB].money = BiaoGe.auctionPreset[targetFB].money or {}
             local mDB = BiaoGe.auctionPreset[targetFB].money
             if not mDB then return end
             if txt and txt ~= "" then
@@ -330,7 +336,10 @@ function ns.InitAuctionPresetModule()
         local altFB = GetAltFB(fb)
 
         local function Apply(targetFB)
-            if not targetFB or not BiaoGe.auctionPreset or not BiaoGe.auctionPreset[targetFB] then return end
+            if not targetFB or not BiaoGe then return end
+            BiaoGe.auctionPreset = BiaoGe.auctionPreset or {}
+            BiaoGe.auctionPreset[targetFB] = BiaoGe.auctionPreset[targetFB] or {}
+            BiaoGe.auctionPreset[targetFB].autoAuction = BiaoGe.auctionPreset[targetFB].autoAuction or {}
             local aDB = BiaoGe.auctionPreset[targetFB].autoAuction
             if not aDB then return end
             if val ~= nil then
@@ -798,7 +807,7 @@ function ns.InitAuctionPresetModule()
                     row.priceEdit:SetText(data.price > 0 and tostring(data.price) or "")
                     row.tipsEdit:SetText(data.tips or "")
 
-                    -- 自动拍卖复选框渲染 (橙装、动态新增项、图纸配方、档案馆数据圆盘/碎片/宝珠、或未设底价的新装备：默认绝对不自动开拍，保留人工处理！)
+                    -- 自动拍卖复选框渲染 (普通装备配有有效底价时默认自动拍卖；特殊装备/无底价装备默认保留人工处理)
                     local function UpdateAutoCheckState(currentDisplayName)
                         if row.autoCheck then
                             local isAuto
@@ -807,11 +816,17 @@ function ns.InitAuctionPresetModule()
                                 or data.quality == 5 or data.isDynamic
                                 or checkText:find("设计图", 1, true) or checkText:find("图样", 1, true) or checkText:find("配方", 1, true) or checkText:find("结构图", 1, true)
                                 or checkText:find("档案馆数据圆盘", 1, true)
-                            local priceNum = tonumber(data.price) or 0
-                            if isManualDefault or (data.autoAuction == nil and priceNum <= 0) then
-                                isAuto = (data.autoAuction == 1) -- 必须显式主动勾选(1)才开启，否则默认未勾选(0)！
+                            if data.autoAuction == 1 then
+                                isAuto = true
+                            elseif data.autoAuction == 0 then
+                                isAuto = false
                             else
-                                isAuto = (data.autoAuction == nil) or (data.autoAuction == 1)
+                                local priceNum = tonumber(data.price) or 0
+                                if isManualDefault or priceNum <= 0 then
+                                    isAuto = false
+                                else
+                                    isAuto = true
+                                end
                             end
                             row.autoCheck:SetChecked(isAuto)
                         end
@@ -1484,10 +1499,10 @@ function ns.InitAuctionPresetModule()
                 local itemID = row.data.itemID
                 SetPresetItemPrice(currentFB, itemID, num)
                 row.data.price = (num > 0) and num or 0
-                -- 若该行复选框当前处于未勾选状态且 autoAuction 尚未显式设置，锁定为 0（所见即所得，防止输入底价后背地里开启自动拍卖）
-                if row.data.autoAuction == nil and row.autoCheck and not row.autoCheck:GetChecked() then
-                    SetPresetItemAuto(currentFB, itemID, 0)
-                    row.data.autoAuction = 0
+                -- 若当前为默认智能跟随模式，随底价填入即时重绘复选框勾选状态
+                if row.data.autoAuction == nil and row.autoCheck then
+                    local isChecked = (num > 0 and row.data.quality ~= 5 and not row.data.isDynamic)
+                    row.autoCheck:SetChecked(isChecked)
                 end
             end)
             pEdit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
@@ -1592,9 +1607,8 @@ function ns.InitAuctionPresetModule()
             BiaoGe.options = BiaoGe.options or {}
             local val = self:GetChecked() and 1 or 0
             BiaoGe.options.autoAuctionOnLoot = val
-            -- 双向同步：如果设置面板中的选项存在，实时同步
-            if ns.SyncOptionAutoAuctionOnLoot then
-                ns.SyncOptionAutoAuctionOnLoot(val)
+            if ns.UpdateAllAutoAuctionUIState then
+                ns.UpdateAllAutoAuctionUIState()
             end
             if self:GetChecked() then
                 DEFAULT_CHAT_FRAME:AddMessage("|cff00BFFF[BGLite]|r 已开启【拾取后自动拍卖】功能。团长拾取Boss装备进包且自动录入表格后，将发起全团自动拍卖。")
@@ -1644,9 +1658,8 @@ function ns.InitAuctionPresetModule()
             BiaoGe.options = BiaoGe.options or {}
             local val = self:GetChecked() and 1 or 0
             BiaoGe.options.autoAuctionInstant = val
-            -- 双向同步：如果设置面板中的选项存在，实时同步
-            if ns.SyncOptionAutoAuctionInstant then
-                ns.SyncOptionAutoAuctionInstant(val)
+            if ns.UpdateAllAutoAuctionUIState then
+                ns.UpdateAllAutoAuctionUIState()
             end
         end)
         instantCheck:SetScript("OnEnter", function(self)
@@ -1662,9 +1675,8 @@ function ns.InitAuctionPresetModule()
 
         -- 页面显示时同步复选框状态与自适应行数
         f:HookScript("OnShow", function()
-            if BiaoGe.options then
-                autoCheck:SetChecked(BiaoGe.options.autoAuctionOnLoot == 1)
-                instantCheck:SetChecked(BiaoGe.options.autoAuctionInstant == 1)
+            if ns.UpdateAllAutoAuctionUIState then
+                ns.UpdateAllAutoAuctionUIState()
             end
             UpdateVisibleRowCount()
             RefreshScrollView()
@@ -1826,25 +1838,52 @@ end
 -- =========================================================================
 -- 注入至 BGLite 设置面板：“锁定拍卖竞价窗口”下方追加自动拍卖与免确认选项
 -- =========================================================================
-local optAutoCheck = nil
-local optInstantCheck = nil
+-- 全局统一广播同步总线：确保预设面板与设置面板两端复选框 100% 物理强同步
+function ns.UpdateAllAutoAuctionUIState()
+    local isAuto = (BiaoGe and BiaoGe.options and BiaoGe.options.autoAuctionOnLoot == 1)
+    local isInstant = (BiaoGe and BiaoGe.options and BiaoGe.options.autoAuctionInstant == 1)
+
+    -- 1. 预设面板底栏控件
+    local main = BG and BG.AuctionPresetMainFrame
+    if main then
+        if main.autoAuctionCheck and main.autoAuctionCheck.SetChecked then
+            main.autoAuctionCheck:SetChecked(isAuto)
+        end
+        if main.instantCheck and main.instantCheck.SetChecked then
+            main.instantCheck:SetChecked(isInstant)
+        end
+    end
+
+    -- 2. 设置面板注入控件 (同时支持 BG.options 字典与已命名 Frame 检索)
+    local optAuto = (BG and BG.options and BG.options["buttonautoAuctionOnLoot"]) or _G["BG_Button_OptAutoAuctionOnLoot"]
+    if optAuto and optAuto.SetChecked then
+        optAuto:SetChecked(isAuto)
+    end
+    local optInst = (BG and BG.options and BG.options["buttonautoAuctionInstant"]) or _G["BG_Button_OptAutoAuctionInstant"]
+    if optInst and optInst.SetChecked then
+        optInst:SetChecked(isInstant)
+    end
+end
 
 function ns.SyncOptionAutoAuctionOnLoot(val)
-    if optAutoCheck then
-        optAutoCheck:SetChecked(val == 1)
+    if ns.UpdateAllAutoAuctionUIState then
+        ns.UpdateAllAutoAuctionUIState()
     end
 end
 
 function ns.SyncOptionAutoAuctionInstant(val)
-    if optInstantCheck then
-        optInstantCheck:SetChecked(val == 1)
+    if ns.UpdateAllAutoAuctionUIState then
+        ns.UpdateAllAutoAuctionUIState()
     end
 end
 
 function ns.InitAuctionPresetOptions()
     if not (BG and BG.options and BG.options["buttonauctionMoveByShift"]) then return end
     local anchorBtn = BG.options["buttonauctionMoveByShift"]
-    if anchorBtn.hasInitedPresetOptions then return end
+    if anchorBtn.hasInitedPresetOptions then
+        ns.UpdateAllAutoAuctionUIState()
+        return
+    end
     anchorBtn.hasInitedPresetOptions = true
 
     local parent = anchorBtn:GetParent()
@@ -1862,18 +1901,14 @@ function ns.InitAuctionPresetOptions()
     local w1 = (cbAutoText.GetStringWidth and cbAutoText:GetStringWidth() or 120) + 20
     if cbAutoText.SetWidth then cbAutoText:SetWidth(w1) end
     if cbAuto.SetHitRectInsets then cbAuto:SetHitRectInsets(0, -w1, 0, 0) end
-    cbAuto:SetChecked(BiaoGe.options and BiaoGe.options.autoAuctionOnLoot == 1)
+    cbAuto:SetChecked(BiaoGe and BiaoGe.options and BiaoGe.options.autoAuctionOnLoot == 1)
 
     cbAuto:SetScript("OnClick", function(self)
         if BG.PlaySound then BG.PlaySound(1) end
         BiaoGe.options = BiaoGe.options or {}
         local val = self:GetChecked() and 1 or 0
         BiaoGe.options.autoAuctionOnLoot = val
-        -- 双向绑定：同步预设面板中的复选框
-        local main = BG.AuctionPresetMainFrame
-        if main and main.autoAuctionCheck then
-            main.autoAuctionCheck:SetChecked(val == 1)
-        end
+        ns.UpdateAllAutoAuctionUIState()
     end)
     cbAuto:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT", 0, 0)
@@ -1885,9 +1920,8 @@ function ns.InitAuctionPresetOptions()
     end)
     cbAuto:SetScript("OnLeave", GameTooltip_Hide)
     cbAuto:SetScript("OnShow", function(self)
-        self:SetChecked(BiaoGe.options and BiaoGe.options.autoAuctionOnLoot == 1)
+        ns.UpdateAllAutoAuctionUIState()
     end)
-    optAutoCheck = cbAuto
     BG.options["buttonautoAuctionOnLoot"] = cbAuto
 
     -- 2. 免确认秒开复选框
@@ -1902,18 +1936,14 @@ function ns.InitAuctionPresetOptions()
     local w2 = (cbInstText.GetStringWidth and cbInstText:GetStringWidth() or 140) + 20
     if cbInstText.SetWidth then cbInstText:SetWidth(w2) end
     if cbInst.SetHitRectInsets then cbInst:SetHitRectInsets(0, -w2, 0, 0) end
-    cbInst:SetChecked(BiaoGe.options and BiaoGe.options.autoAuctionInstant == 1)
+    cbInst:SetChecked(BiaoGe and BiaoGe.options and BiaoGe.options.autoAuctionInstant == 1)
 
     cbInst:SetScript("OnClick", function(self)
         if BG.PlaySound then BG.PlaySound(1) end
         BiaoGe.options = BiaoGe.options or {}
         local val = self:GetChecked() and 1 or 0
         BiaoGe.options.autoAuctionInstant = val
-        -- 双向绑定：同步预设面板中的复选框
-        local main = BG.AuctionPresetMainFrame
-        if main and main.instantCheck then
-            main.instantCheck:SetChecked(val == 1)
-        end
+        ns.UpdateAllAutoAuctionUIState()
     end)
     cbInst:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT", 0, 0)
@@ -1925,10 +1955,11 @@ function ns.InitAuctionPresetOptions()
     end)
     cbInst:SetScript("OnLeave", GameTooltip_Hide)
     cbInst:SetScript("OnShow", function(self)
-        self:SetChecked(BiaoGe.options and BiaoGe.options.autoAuctionInstant == 1)
+        ns.UpdateAllAutoAuctionUIState()
     end)
-    optInstantCheck = cbInst
     BG.options["buttonautoAuctionInstant"] = cbInst
+
+    ns.UpdateAllAutoAuctionUIState()
 end
 
 -- 自启动与设置面板挂载

@@ -170,6 +170,7 @@ local lastAlertSoundTime = 0
 local RefreshUI
 local CreateMainUI
 local ShowMainUI
+local ResetEncounter
 
 local eventFrame = CreateFrame("Frame", "BG_AlgalonStarEventFrame", UIParent)
 AlgalonStar.eventFrame = eventFrame
@@ -1122,6 +1123,91 @@ RefreshUI = function()
 end
 
 --------------------------------------------------------------------------------
+-- 7.9 战斗生命周期重置与 DBM 官方计时器双向同步
+--------------------------------------------------------------------------------
+ResetEncounter = function(hideUI)
+    if isTesting then return end
+    wipe(activeStars)
+    starCounter = 0
+    bigBangCastEnd = 0
+    bigBangNextEstimate = 0
+    isPhase2 = false
+    algalonGUID = nil
+    encounterStartTime = 0
+    lastAlertSoundTime = 0
+    if hideUI and mainFrame and mainFrame:IsShown() then
+        mainFrame:Hide()
+    elseif not hideUI then
+        RefreshUI()
+    end
+end
+AlgalonStar.ResetEncounter = ResetEncounter
+
+local dbmCallbacksRegistered = false
+
+local function OnDBMTimerBegin(event, id, msg, timer, icon, barType, spellId)
+    if isTesting or isPhase2 then return end
+    local isBigBang = false
+    if spellId == 64584 or spellId == 64443 then
+        isBigBang = true
+    elseif id and type(id) == "string" and (id:find("64584") or id:find("64443") or id:find("BigBang") or id:find("timerNextBigBang")) then
+        isBigBang = true
+    elseif msg and type(msg) == "string" and (msg:find("大爆炸") or msg:find("Big Bang")) then
+        isBigBang = true
+    end
+
+    if isBigBang and timer and type(timer) == "number" and timer > 0 then
+        -- 过滤 8 秒大爆炸自身施法读条，只捕获下一次大爆炸预估倒计时 (通常 >= 15s)
+        if timer > 10 then
+            bigBangNextEstimate = GetTime() + timer
+            ShowMainUI()
+            RefreshUI()
+        end
+    end
+end
+
+local function OnDBMTimerUpdate(event, id, elapsed, totalTime)
+    if isTesting or isPhase2 then return end
+    local isBigBang = false
+    if id and type(id) == "string" and (id:find("64584") or id:find("64443") or id:find("BigBang") or id:find("timerNextBigBang")) then
+        isBigBang = true
+    end
+    if isBigBang and totalTime and elapsed and totalTime > 10 then
+        local remain = totalTime - elapsed
+        if remain > 0 then
+            bigBangNextEstimate = GetTime() + remain
+            RefreshUI()
+        end
+    end
+end
+
+local function OnDBMWipe(event)
+    if not isTesting then
+        ResetEncounter(true)
+    end
+end
+
+local function OnDBMKill(event)
+    if not isTesting then
+        ResetEncounter(true)
+    end
+end
+
+local function RegisterBossModCallbacks()
+    if dbmCallbacksRegistered then return end
+    if _G.DBM and type(DBM.RegisterCallback) == "function" then
+        pcall(function()
+            DBM:RegisterCallback("DBM_TimerBegin", OnDBMTimerBegin)
+            DBM:RegisterCallback("DBM_TimerUpdate", OnDBMTimerUpdate)
+            DBM:RegisterCallback("DBM_Wipe", OnDBMWipe)
+            DBM:RegisterCallback("DBM_Kill", OnDBMKill)
+            dbmCallbacksRegistered = true
+        end)
+    end
+end
+AlgalonStar.RegisterBossModCallbacks = RegisterBossModCallbacks
+
+--------------------------------------------------------------------------------
 -- 8. 战斗与事件监听 (全事件捕获 + SPELL_SUMMON 秒出 + P2 判定)
 --------------------------------------------------------------------------------
 local function CheckP2Status(bossHP, bossMax)
@@ -1148,14 +1234,16 @@ local function OnCombatLogEvent(...)
         if dstNpcID == ALGALON_NPC_ID then
             algalonGUID = destGUID
             if bigBangNextEstimate == 0 then
-                bigBangNextEstimate = GetTime() + BIGBANG_FIRST_PULL_DELAY
+                bigBangNextEstimate = GetTime() + BIGBANG_BASE_COOLDOWN
             end
+            RegisterBossModCallbacks()
             ShowMainUI()
         elseif srcNpcID == ALGALON_NPC_ID then
             algalonGUID = sourceGUID
             if bigBangNextEstimate == 0 then
-                bigBangNextEstimate = GetTime() + BIGBANG_FIRST_PULL_DELAY
+                bigBangNextEstimate = GetTime() + BIGBANG_BASE_COOLDOWN
             end
+            RegisterBossModCallbacks()
             ShowMainUI()
         end
     end
@@ -1346,12 +1434,26 @@ local function OnEvent(self, event, ...)
     elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
         local unit = ...
         if not unit then return end
-        -- 监听 Boss 血量，P2 判定
+        -- 监听 Boss 血量，P2 判定与胜利判定
         if (unit == "boss1" or unit == "target" or unit == "focus") and not isPhase2 then
             local guid = UnitGUID(unit)
             if guid and GetNpcIDFromGUID(guid) == ALGALON_NPC_ID then
                 algalonGUID = guid
-                CheckP2Status(UnitHealth(unit), UnitHealthMax(unit))
+                local curHP = UnitHealth(unit)
+                local maxHP = UnitHealthMax(unit)
+                if curHP and maxHP and maxHP > 0 then
+                    -- 奥尔加隆血量打到 2.5% 以下进入胜利剧情，判定击败
+                    if (curHP / maxHP) <= 0.025 then
+                        DEFAULT_CHAT_FRAME:AddMessage(STC_g1("[BGLite 观星助手]") .. " 奥尔加隆血量 ≤ 2%，战斗胜利！")
+                        C_Timer.After(2.5, function()
+                            if not isTesting then
+                                ResetEncounter(true)
+                            end
+                        end)
+                    else
+                        CheckP2Status(curHP, maxHP)
+                    end
+                end
             end
         end
 
@@ -1367,6 +1469,89 @@ local function OnEvent(self, event, ...)
         if guid and activeStars[guid] then
             ScanNameplateDots(activeStars[guid], unit)
         end
+    elseif event == "CHAT_MSG_MONSTER_YELL" then
+        local msg, sender = ...
+        if not msg or isTesting then return end
+
+        -- 1. 首次激活超长剧情台词 (26秒台词 + 90秒大爆炸 = 116秒)
+        if msg:find("不合逻辑") or msg:find("不符合逻辑") or msg:find("illogical") or msg:find("不合邏輯") then
+            local now = GetTime()
+            encounterStartTime = now
+            bigBangNextEstimate = now + 116.0
+            bigBangCastEnd = 0
+            isPhase2 = false
+            wipe(activeStars)
+            starCounter = 0
+            RegisterBossModCallbacks()
+            ShowMainUI()
+            RefreshUI()
+        -- 2. 非首拉短剧情台词 (8秒台词 + 90秒大爆炸 = 98秒)
+        elseif msg:find("看看你们的世界") or msg:find("看看你們的世界") or msg:find("See your world") then
+            local now = GetTime()
+            encounterStartTime = now
+            bigBangNextEstimate = now + 98.0
+            bigBangCastEnd = 0
+            isPhase2 = false
+            wipe(activeStars)
+            starCounter = 0
+            RegisterBossModCallbacks()
+            ShowMainUI()
+            RefreshUI()
+        -- 3. 进入 P2 台词
+        elseif msg:find("创世的神器") or msg:find("創世的神器") or msg:find("tool of creation") or msg:find("泰坦的造物") then
+            CheckP2Status(0.19, 1.0)
+        -- 4. 击杀/战斗胜利台词 (奥尔加隆不会死亡，在 2% 左右停手念忏悔台词)
+        elseif msg:find("造物者的烈焰") or msg:find("造物者的烈火") or msg:find("Makers' flames") or msg:find("恻隐之念") or msg:find("惻隱之念") or msg:find("我感受不到") then
+            DEFAULT_CHAT_FRAME:AddMessage(STC_g1("[BGLite 观星助手]") .. " 奥尔加隆已被击败，战斗胜利！")
+            C_Timer.After(2.5, function()
+                if not isTesting then
+                    ResetEncounter(true)
+                end
+            end)
+        end
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+        local unit, _, spellID = ...
+        if isTesting then return end
+        -- 65311: Supermassive Fail (奥尔加隆念完台词真正可攻击并正式开打瞬间)
+        if spellID == 65311 then
+            local now = GetTime()
+            if bigBangNextEstimate == 0 or math.abs(bigBangNextEstimate - (now + BIGBANG_BASE_COOLDOWN)) > 5.0 then
+                bigBangNextEstimate = now + BIGBANG_BASE_COOLDOWN
+                RefreshUI()
+            end
+        -- 65256: Self Stun (进入 P2)
+        elseif spellID == 65256 then
+            CheckP2Status(0.19, 1.0)
+        end
+    elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_DEAD" then
+        if isTesting then return end
+        -- 脱战延迟检测：全团脱战或团灭跑尸时安全重置并收起面板
+        C_Timer.After(1.5, function()
+            if isTesting then return end
+            local inCombat = UnitAffectingCombat("player")
+            if not inCombat then
+                local raidInCombat = false
+                if IsInRaid() then
+                    for i = 1, GetNumGroupMembers() do
+                        if UnitAffectingCombat("raid" .. i) then
+                            raidInCombat = true
+                            break
+                        end
+                    end
+                elseif IsInGroup() then
+                    for i = 1, GetNumGroupMembers() do
+                        if UnitAffectingCombat("party" .. i) then
+                            raidInCombat = true
+                            break
+                        end
+                    end
+                end
+
+                if not raidInCombat then
+                    ResetEncounter(true)
+                end
+            end
+        end)
     elseif event == "ENCOUNTER_START" then
         local encounterID, encounterName = ...
         local isAlgalon = (encounterID == 757 or encounterID == 1130) or
@@ -1378,27 +1563,22 @@ local function OnEvent(self, event, ...)
                 wipe(activeStars)
             end
             encounterStartTime = GetTime()
-            bigBangNextEstimate = encounterStartTime + BIGBANG_FIRST_PULL_DELAY
+            if bigBangNextEstimate == 0 then
+                bigBangNextEstimate = encounterStartTime + BIGBANG_FIRST_PULL_DELAY
+            end
             bigBangCastEnd = 0
             isPhase2 = false
             algalonGUID = nil
             wipe(activeStars)
             starCounter = 0
+            RegisterBossModCallbacks()
             ShowMainUI()
         elseif not isTesting then
-            if mainFrame and mainFrame:IsShown() then
-                mainFrame:Hide()
-            end
+            ResetEncounter(true)
         end
     elseif event == "ENCOUNTER_END" then
         if not isTesting then
-            wipe(activeStars)
-            starCounter = 0
-            bigBangCastEnd = 0
-            bigBangNextEstimate = 0
-            isPhase2 = false
-            algalonGUID = nil
-            if mainFrame then mainFrame:Hide() end
+            ResetEncounter(true)
         end
     elseif event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD" then
         AlgalonStar.UpdateEventRegistration()
@@ -1419,8 +1599,14 @@ function AlgalonStar.RegisterCombatEvents()
     eventFrame:RegisterEvent("UNIT_HEALTH")
     eventFrame:RegisterEvent("UNIT_MAXHEALTH")
     eventFrame:RegisterEvent("UNIT_AURA")
+    eventFrame:RegisterEvent("CHAT_MSG_MONSTER_YELL")
+    eventFrame:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+    eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    eventFrame:RegisterEvent("PLAYER_DEAD")
     eventFrame:RegisterEvent("ENCOUNTER_START")
     eventFrame:RegisterEvent("ENCOUNTER_END")
+
+    RegisterBossModCallbacks()
 
     -- 开启 0.15 秒节流刷新定时器
     local elapsedTotal = 0
@@ -1444,6 +1630,10 @@ function AlgalonStar.UnregisterCombatEvents()
     eventFrame:UnregisterEvent("UNIT_HEALTH")
     eventFrame:UnregisterEvent("UNIT_MAXHEALTH")
     eventFrame:UnregisterEvent("UNIT_AURA")
+    eventFrame:UnregisterEvent("CHAT_MSG_MONSTER_YELL")
+    eventFrame:UnregisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+    eventFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    eventFrame:UnregisterEvent("PLAYER_DEAD")
     eventFrame:UnregisterEvent("ENCOUNTER_START")
     eventFrame:UnregisterEvent("ENCOUNTER_END")
     eventFrame:SetScript("OnUpdate", nil)
@@ -1714,6 +1904,7 @@ function ns.InitAlgalonStarModule()
     eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
     eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 
+    RegisterBossModCallbacks()
     AlgalonStar.UpdateEventRegistration()
 end
 
