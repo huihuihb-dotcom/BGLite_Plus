@@ -965,14 +965,6 @@ function AutoAuctionOnLoot.IsItemAutoEnabled(itemID, FB)
         end
         local priceNum = tonumber(presetMoney) or 0
         if priceNum <= 0 then
-            -- 友善提示（带防刷屏节流，5秒内同件装备最多提示1次）
-            if not AutoAuctionOnLoot._noPriceNoticeThrottle then AutoAuctionOnLoot._noPriceNoticeThrottle = {} end
-            local now = GetTime()
-            if not AutoAuctionOnLoot._noPriceNoticeThrottle[idNum] or (now - AutoAuctionOnLoot._noPriceNoticeThrottle[idNum] > 5) then
-                AutoAuctionOnLoot._noPriceNoticeThrottle[idNum] = now
-                local displayLink = link or (name and ("[" .. name .. "]")) or ("item:" .. idNum)
-                DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00BFFF[BGLite 自动拍卖]|r 装备 %s 因未配置预设起拍价已转为人工拍卖（可在【预设价格】面板中配置底价）。", displayLink))
-            end
             return false -- 无预设起拍底价，默认不自动开拍，保留人工处理！
         end
     end
@@ -1167,12 +1159,12 @@ function AutoAuctionOnLoot.QueueItemForAuction(link, explicitBossName, isManualT
 end
 
 -- 7. 触发源 A：CHAT_MSG_LOOT (仅当装备被 BGLite 确认【记录进拍卖表格】后延时捕获)
+local lastNotEnabledNoticeTime = 0
 local lootMsgFrame = CreateFrame("Frame")
 lootMsgFrame:RegisterEvent("CHAT_MSG_LOOT")
 lootMsgFrame:SetScript("OnEvent", function(self, event, msg, ...)
     if not msg then return end
     EnsureOptions()
-    if BiaoGe.options.autoAuctionOnLoot ~= 1 then return end
     if not CanInitiateAuction() then return end
 
     -- 第一道绝对防线：非掉落交互状态拦截（交易中、交易关闭3.5秒内、邮件、商店）直接物理丢弃！
@@ -1206,6 +1198,17 @@ lootMsgFrame:SetScript("OnEvent", function(self, event, msg, ...)
         -- 严格模式查找：只匹配尚未开拍且未记账结账的有效槽位（排查已被待拍队列占用的槽位）
         local ok, inTable, b, i, bossName, foundFB, slotKey, slotCount = pcall(FindItemInBiaoGeTable, itemID, link, FB, true)
         if ok and inTable and slotKey then
+            -- 若团长当前尚未开启自动拍卖，输出带超链接的友好提醒（带 60 秒节流防刷屏）
+            if BiaoGe.options.autoAuctionOnLoot ~= 1 then
+                local now = GetTime()
+                if now - lastNotEnabledNoticeTime > 60 then
+                    lastNotEnabledNoticeTime = now
+                    local linkText = "|cff00BFFF|Hgarrmission:BGLite_OpenAuctionPreset|h[打开预设价格]|h|r"
+                    DEFAULT_CHAT_FRAME:AddMessage("|cff00BFFF[BGLite]|r 检测到团本装备掉落入表，当前尚未开启【拾取后自动拍卖】。你可在【预设价格】中设置批量底价并开启自动拍卖：" .. linkText)
+                end
+                return
+            end
+
             local finalCount = (slotCount and slotCount > 1) and slotCount or msgCount
             AutoAuctionOnLoot.QueueItemForAuction(link, bossName, false, slotKey, true, finalCount)
         elseif attempt < 4 then
@@ -1345,3 +1348,19 @@ SlashCmdList["BGLOOTCMD"] = function(msg)
         DEFAULT_CHAT_FRAME:AddMessage("  /bgloot [装备]   - 手动输入装备链接测试加入队列")
     end
 end
+
+-- 11. Hook SetItemRef 处理 [打开预设价格] 聊天框超链接点击
+hooksecurefunc("SetItemRef", function(link)
+    if link and (link == "garrmission:BGLite_OpenAuctionPreset" or link:find("^garrmission:BGLite_OpenAuctionPreset")) then
+        if BG and BG.MainFrame then
+            BG.MainFrame:Show()
+            local tabNum = BG.AuctionPresetMainFrameTabNum or 104
+            if BG.ClickTabButton then
+                BG.ClickTabButton(tabNum)
+            end
+            if BG.PlaySound then
+                BG.PlaySound(1)
+            end
+        end
+    end
+end)
