@@ -22,7 +22,7 @@ RaidMap.RegisterBoss({
     fbName = FB_NAME,
     name = "拆解者 XT-002",
     sub = "主坦背墙拉北面 | 副坦中场接大怪 | 大团中圈抱团吃咆哮减伤 | 左黑右白大步跑",
-    mapTex = "Interface\\AddOns\\BGLite_Plus\\Media\\icon\\ULDtitan\\m4.png",
+    mapTex = nil,
     tacticTip = "【拆解者 XT-002 开荒要点】\n1. 【主坦拉位】主坦在正北背靠墙拉住 BOSS，面向北、背对全团，防普攻招架提速，近战背后脚跟输出；\n2. 【副坦接怪】副坦在中后场机动位，第一时间拦截废料践踏者(大机器人)拉背对人群，切忌让大怪冲进远程堆；\n3. 【中场抱团】远程与治疗在中后场相对集中抱团，确保【震耳咆哮】读条时吃满团队大减伤与范围群疗；\n4. 【左黑右白】点名【重力炸弹】(黑水)大步向左(西)外桥排污，点名【灼热之光】(白光)向右(东)外桥排火，排完速回大团！\n5. 【减速拦截】南侧铺设冰霜陷阱与地缚图腾，全团优先减速点杀【暴躁机器人】引爆小怪，严防【废料机器人】靠近回血！",
     notes = {
           {
@@ -177,7 +177,7 @@ RaidMap.RegisterBoss({
     fbName = FB_NAME,
     name = "钢铁议会",
     sub = "简单:破钢->符文->唤雷 | 中等:留符文 | 困难:唤雷->符文->破钢(转P2赴死斩杀)",
-    mapTex = "Interface\\AddOns\\BGLite_Plus\\Media\\icon\\ULDtitan\\m5.png",
+    mapTex = nil,
     phases = {
         [1] = {
             name = "P1·起手站位(3种模式)",
@@ -419,7 +419,7 @@ RaidMap.RegisterBoss({
     fbName = FB_NAME,
     name = "霍迪尔",
     sub = "以暖炉火堆为轴心抱团 | 坦拉北侧怪背对 | 踩雪避落冰 雷云进堆传电",
-    mapTex = "Interface\\AddOns\\BGLite_Plus\\Media\\icon\\ULDtitan\\m8.png",
+    mapTex = nil,
     tacticTip = "【霍迪尔站位要点】\n1. 场地中央暖炉火堆是全团生存与增伤核心，全团严密围拢在火堆10码内消除极度寒冷层数；\n2. 坦把霍迪尔定在火堆北面10码处，近战脚跟输出并蹭火堆Buff；\n3. 获【风暴之力(雷云)】点名的玩家第一时间跳入火堆人群，为所有法系传导100%暴伤；\n4. 闪霜大落冰前迅速站上积雪，切勿贪打！",
     notes = {
         {
@@ -579,7 +579,7 @@ RaidMap.RegisterBoss({
     fbName = FB_NAME,
     name = "托利姆",
     sub = "P1内外场分兵破门 | P2看墙壁立柱放电跑半场 | 8码大分散防连锁 | 失衡换坦",
-    mapTex = "Interface\\AddOns\\BGLite_Plus\\Media\\icon\\ULDtitan\\m9.png",
+    mapTex = nil,
     phases = {
         [1] = {
             name = "P1·内外场分兵",
@@ -800,7 +800,7 @@ RaidMap.RegisterBoss({
     fbName = FB_NAME,
     name = "弗蕾雅",
     sub = "P1大树秒转/三怪控血/蘑菇消沉默 | P2水池风筝躲自然炸弹 | 自然之怒出人群",
-    mapTex = "Interface\\AddOns\\BGLite_Plus\\Media\\icon\\ULDtitan\\m10.png",
+    mapTex = nil,
     phases = {
         [1] = {
             name = "P1·小怪与大树",
@@ -949,7 +949,7 @@ RaidMap.RegisterBoss({
     fbName = FB_NAME,
     name = "米米尔隆",
     sub = "P1避地雷等离子 | P2顺时针转圈躲激光 | P3突击机器人转火 | P4修血同时杀",
-    mapTex = "Interface\\AddOns\\BGLite_Plus\\Media\\icon\\ULDtitan\\m11.png",
+    mapTex = nil,
     phases = {
         [1] = {
             name = "P1·烈焰战车",
@@ -1240,7 +1240,7 @@ RaidMap.RegisterBoss({
     fbName = FB_NAME,
     name = "维扎克斯将军",
     sub = "近战秒断灼热烈焰 | 暗影涌动坦风筝近战跟背 | 远程踩黑水省蓝 | 印记向南单跑",
-    mapTex = "Interface\\AddOns\\BGLite_Plus\\Media\\icon\\ULDtitan\\m12.png",
+    mapTex = nil,
     tacticTip = "【维扎克斯将军站位要点】\n1. 绝对打断：近战必须分配专人严格盯防秒断【灼热烈焰】，漏断直接全团易伤猝死！\n2. 风筝规避：将军开启【暗影涌动】(+100%伤害)时，坦克立刻后退风筝，近战跟随背后输出严禁去正面！\n3. 回蓝站位：远程/治疗分为A/B两堆踩【暗影废墟】(黑水)施法(-75%耗蓝/+100%急速)；\n4. 点名印记：被点名【无面者印记】的玩家必须立刻一人向正南(6点)单跑，严禁吸血灭团！",
     notes = {
         {
@@ -1388,7 +1388,7 @@ RaidMap.RegisterBoss({
     fbName = FB_NAME,
     name = "尤格萨隆",
     sub = "外场大圆环分散站位 | 南侧6点进门组秒进脑房 | 背对尤格防心智归零",
-    mapTex = "Interface\\AddOns\\BGLite_Plus\\Media\\icon\\ULDtitan\\m13.png",
+    mapTex = nil,
     phases = {
         [1] = {
             name = "P1·中场撞云炸萨拉",
@@ -1554,7 +1554,7 @@ RaidMap.RegisterBoss({
     fbName = FB_NAME,
     name = "观察者阿加隆",
     sub = "主坦4层相位换坦 | 单杀坍缩星逐个爆 | 外场留坦抗大爆炸其他人进洞",
-    mapTex = "Interface\\AddOns\\BGLite_Plus\\Media\\icon\\ULDtitan\\m14.png",
+    mapTex = nil,
     tacticTip = "【阿加隆站位要点】\n1. 换坦与消层：主坦抗到 4 层【相位冲孔】副坦秒嘲讽接怪，主坦进黑洞消 Debuff；\n2. 坍缩星修血：严禁AOE！必须单点逐个击杀，每次爆炸全团大掉血，抬满血再杀下一个；\n3. 大爆炸生死规则：外场绝不可空人(否则直接全灭)！留一名坦克开大技能/无敌硬吃，全团其他人倒数2秒跳黑洞！\n4. 出洞节奏：大爆炸伤害判定后所有人立刻出洞归位，副坦将活化星宿带入黑洞消除！",
     notes = {
         {
