@@ -436,6 +436,7 @@ function BG.RoleOverviewUI()
                 272955,                                                        -- [艾瑞达之心]
             },
             { 34334, 269842, },                                                -- 橙弓
+            { 46017, 270187, 45038 },                                          -- ULD橙锤（瓦兰奈尔，远古王者之锤 / 碎片）
         }
         ids_updateItem = {
             -- 10938, 10939, 29223, 264272, 2131, -- 测试
@@ -1637,8 +1638,18 @@ GameTooltip:SetCurrencyByID(697)
         BG.RegisterEvent("QUEST_TURNED_IN", function(self, event, questID)
             UpdateDayQuest(questID)
             UpdateWeekQuest(questID)
+            if BG.RefreshFBCDFrame then
+                BG.RefreshFBCDFrame()
+            end
             BG.After(1, function()
-                UpdateDayQuestCount()
+                if BG.UpdateQuestCD then
+                    BG.UpdateQuestCD()
+                else
+                    UpdateDayQuestCount()
+                end
+                if BG.RefreshFBCDFrame then
+                    BG.RefreshFBCDFrame()
+                end
             end)
         end)
 
@@ -1682,6 +1693,13 @@ GameTooltip:SetCurrencyByID(697)
         end
         -- 追溯已完成的任务
         local function CheckQuestsCompleted()
+            player = UnitName("player") or BG.playerName or player
+            realmID = GetRealmID() or realmID
+            if not (BiaoGe and realmID and player and player ~= "") then return end
+            BiaoGe.QuestCD = BiaoGe.QuestCD or {}
+            BiaoGe.QuestCD[realmID] = BiaoGe.QuestCD[realmID] or {}
+            BiaoGe.QuestCD[realmID][player] = BiaoGe.QuestCD[realmID][player] or {}
+
             if BG.dayQuests then
                 for questName, v in pairs(BG.dayQuests) do
                     if not BiaoGe.QuestCD[realmID][player][questName] then
@@ -1712,6 +1730,7 @@ GameTooltip:SetCurrencyByID(697)
             end
             UpdateDayQuestCount()
         end
+        BG.UpdateQuestCD = CheckQuestsCompleted
 
         BG.InitHoliday()
         BG.Init2(function()

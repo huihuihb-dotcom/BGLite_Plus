@@ -1124,6 +1124,9 @@ function BG.SetFBCD(self, position, click, refresh)
     end
     BG.UpdateFBCD()
     BG.UpdateXP()
+    if BG.UpdateQuestCD then
+        BG.UpdateQuestCD()
+    end
     if BG.UpdateBuffCD then
         BG.UpdateBuffCD()
     end
