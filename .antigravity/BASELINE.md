@@ -86,6 +86,9 @@
    - **原生二次确认**：`BiaoGe_ConfirmDeleteRoleOverviewCharacter` 模态对话框防手抖误触；
    - **14+张字典表深度清洗**：彻底清扫 `playerInfo`、`RaidCD`、`MONEY`、`equip`、`QuestCD`、`worldBossCD`、`tradeSkillCooldown`、`Hope`、`bag`、`accountName` 等，自动回收空父表保持存档极简；
    - **入口与重载闭环**：设置面板入口重命名为【隐藏显示删除角色】；管理弹窗顶部新增「删除角色后需重载界面生效」醒目提示行及一键 `[立即重载]` 按钮。
+7. **副本列自定义拖拽排序 (RoleOverviewOptions / RoleOverview_core, 2026-12-12)**:
+   - 设置页「团本 CD 与任务显示自定义队列」新增 `[调整顺序]` 按钮与独立拖拽弹窗 `BG.CreateRoleOverviewFBCDSortFrame`，支持左键拖拽实时换位与 `[恢复默认顺序]`；
+   - 轻量持久化于 `BiaoGe.FBCDorder`（仅存有序 `fbName` 数组），`RoleOverview_core` 渲染 `FBCDchoice_table` 时稳定排序，新增副本自动按默认顺序追加，零侵入兼容跨版本。
 
 ### 3.4 历史账单与交易对账 (History / TradeHistory / TradeFix)
 1. **双浮窗协同**: 接入装备价格走势图 Hook 时完整补齐 `GameTooltip` 绘制链路，确保原生装备属性浮窗与右下角渐变价格走势图共存，严禁覆盖原生 Tooltip。

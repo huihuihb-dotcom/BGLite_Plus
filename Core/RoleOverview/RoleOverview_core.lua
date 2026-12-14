@@ -1180,6 +1180,31 @@ function BG.SetFBCD(self, position, click, refresh)
             end
         end
     end
+    -- 按玩家自定义副本顺序排序（未记录的新副本按默认顺序追加在末尾）
+    if BiaoGe.FBCDorder and type(BiaoGe.FBCDorder) == "table" and #BiaoGe.FBCDorder > 0 and #FBCDchoice_table > 1 then
+        local orderMap = {}
+        for idx, fbName in ipairs(BiaoGe.FBCDorder) do
+            if type(fbName) == "string" and not orderMap[fbName] then
+                orderMap[fbName] = idx
+            end
+        end
+        local defaultIdx = {}
+        for idx, item in ipairs(FBCDchoice_table) do
+            defaultIdx[item] = idx
+        end
+        sort(FBCDchoice_table, function(a, b)
+            local oa = orderMap[a.name]
+            local ob = orderMap[b.name]
+            if oa and ob then
+                return oa < ob
+            elseif oa then
+                return true
+            elseif ob then
+                return false
+            end
+            return (defaultIdx[a] or 0) < (defaultIdx[b] or 0)
+        end)
+    end
     tinsert(FBCDchoice_table, 1, {
         name = isNewUI and L["装等/等级"] or L["角色"] .. " " .. BG.STC_dis(L["(装等)"]),
         type = "title",

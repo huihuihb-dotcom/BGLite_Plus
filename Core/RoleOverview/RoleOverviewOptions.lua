@@ -796,6 +796,376 @@ function BG.CreateRoleOverviewFilterFrame(parentBtn)
     RefreshFilterList()
 end
 
+local function RefreshFBCDSortFrame()
+    if BG.RoleOverviewFBCDSortFrame and BG.RoleOverviewFBCDSortFrame:IsVisible() and BG.RoleOverviewFBCDSortFrame.RefreshList then
+        BG.RoleOverviewFBCDSortFrame.RefreshList()
+    end
+end
+
+function BG.CreateRoleOverviewFBCDSortFrame()
+    if BG.RoleOverviewFBCDSortFrame then
+        BG.RoleOverviewFBCDSortFrame:Show()
+        if BG.RoleOverviewFBCDSortFrame.RefreshList then
+            BG.RoleOverviewFBCDSortFrame.RefreshList()
+        end
+        return
+    end
+
+    local f = CreateFrame("Frame", "BGRoleOverviewFBCDSortFrame", UIParent, "BackdropTemplate")
+    f:SetSize(360, 320)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    f:SetFrameStrata("HIGH")
+    f:SetToplevel(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:SetClampedToScreen(true)
+    f:SetScript("OnMouseDown", function(self) self:StartMoving() end)
+    f:SetScript("OnMouseUp", function(self) self:StopMovingOrSizing() end)
+
+    f:SetBackdrop({
+        bgFile = "Interface/ChatFrame/ChatFrameBackground",
+        edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
+        edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    f:SetBackdropColor(0.05, 0.05, 0.05, 0.95)
+    f:SetBackdropBorderColor(0, 0.75, 1, 1)
+
+    tinsert(UISpecialFrames, "BGRoleOverviewFBCDSortFrame")
+    BG.RoleOverviewFBCDSortFrame = f
+
+    -- 标题
+    local title = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    title:SetFont(BIAOGE_TEXT_FONT, 16, "OUTLINE")
+    title:SetPoint("TOP", f, "TOP", 0, -12)
+    title:SetText(BG.STC_g1(L["调整副本显示顺序"] or "调整副本显示顺序"))
+
+    -- 关闭按钮
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
+    closeBtn:SetScript("OnClick", function()
+        BG.PlaySound(1)
+        f:Hide()
+    end)
+
+    -- 说明文字
+    local subTitle = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    subTitle:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
+    subTitle:SetPoint("TOP", title, "BOTTOM", 0, -6)
+    subTitle:SetText(BG.STC_dis(L["按住左键拖动即可调整列顺序（排在前面显示在左侧）"] or "按住左键拖动即可调整列顺序（排在前面显示在左侧）"))
+
+    -- 空状态提示
+    local emptyText = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    emptyText:SetFont(BIAOGE_TEXT_FONT, 13, "OUTLINE")
+    emptyText:SetPoint("CENTER", f, "CENTER", 0, 0)
+    emptyText:SetText("|cffaaaaaa" .. (L["当前未勾选任何副本或任务"] or "当前未勾选任何副本或任务") .. "|r")
+    emptyText:Hide()
+
+    -- 底部按钮
+    local btnResetOrder = BG.CreateButton(f)
+    btnResetOrder:SetSize(96, 24)
+    btnResetOrder:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 12)
+    btnResetOrder:SetText(L["恢复默认顺序"] or "恢复默认顺序")
+
+    local btnDone = BG.CreateButton(f)
+    btnDone:SetSize(75, 24)
+    btnDone:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 12)
+    btnDone:SetText(L["确定"] or "确定")
+    btnDone:SetScript("OnClick", function()
+        BG.PlaySound(1)
+        f:Hide()
+    end)
+
+    local buttons = {}
+    local activeButtons = {}
+    local positions = {}
+    local maxPerCol = 12
+    local itemW = 196
+    local itemH = 26
+    local gapX = 10
+    local gapY = 4
+    local padX = 18
+    local topOffset = 58
+    local defaultBg = { 0.14, 0.14, 0.14, 0.85 }
+    local hoverBg = { 0.24, 0.24, 0.24, 0.95 }
+    local dragBg = { 0.9, 0.72, 0.1, 0.85 }
+
+    local chooseID, chooseBT, dragOffsetX, dragOffsetY
+
+    local function SetItemPoint(btn, idx)
+        local col = math.floor((idx - 1) / maxPerCol)
+        local row = (idx - 1) % maxPerCol
+        btn:ClearAllPoints()
+        btn:SetPoint("TOPLEFT", f, "TOPLEFT", padX + col * (itemW + gapX), -topOffset - row * (itemH + gapY))
+    end
+
+    local function UpdateItemLabels()
+        for idx, btn in ipairs(activeButtons) do
+            btn.idx = idx
+            btn.indexText:SetText("|cffaaaaaa" .. idx .. ".|r")
+        end
+    end
+
+    local function RefreshPositions()
+        wipe(positions)
+        for idx, btn in ipairs(activeButtons) do
+            positions[idx] = {
+                top = btn:GetTop(),
+                bottom = btn:GetBottom(),
+                left = btn:GetLeft(),
+                right = btn:GetRight(),
+            }
+        end
+    end
+
+    local function StopDragging(saveOrder)
+        f:SetScript("OnUpdate", nil)
+        if chooseBT then
+            chooseBT:SetFrameLevel(f:GetFrameLevel() + 2)
+            chooseBT:SetBackdropColor(unpack(defaultBg))
+        end
+        for idx, btn in ipairs(activeButtons) do
+            btn:SetFrameLevel(f:GetFrameLevel() + 2)
+            SetItemPoint(btn, idx)
+        end
+        UpdateItemLabels()
+
+        if saveOrder and #activeButtons > 0 then
+            local newOrder = {}
+            local seen = {}
+            for _, btn in ipairs(activeButtons) do
+                if btn.fbName and not seen[btn.fbName] then
+                    tinsert(newOrder, btn.fbName)
+                    seen[btn.fbName] = true
+                end
+            end
+            -- 保留此前排过但当前临时取消勾选的项，重新勾选时仍保持相对顺序
+            if BiaoGe and type(BiaoGe.FBCDorder) == "table" then
+                for _, oldName in ipairs(BiaoGe.FBCDorder) do
+                    if type(oldName) == "string" and not seen[oldName] then
+                        tinsert(newOrder, oldName)
+                        seen[oldName] = true
+                    end
+                end
+            end
+            BiaoGe.FBCDorder = newOrder
+            RefreshRoleOverview()
+        end
+
+        chooseID = nil
+        chooseBT = nil
+        dragOffsetX = nil
+        dragOffsetY = nil
+        RefreshPositions()
+    end
+
+    local function OnDragUpdate()
+        if not chooseBT then
+            f:SetScript("OnUpdate", nil)
+            return
+        end
+        local uiScale, cursorX, cursorY = UIParent:GetEffectiveScale(), GetCursorPosition()
+        local x, y = cursorX / uiScale, cursorY / uiScale
+        local moved = false
+        for i = #activeButtons, 1, -1 do
+            local p = positions[i]
+            if i ~= chooseID and p and p.left and p.right and p.top and p.bottom
+                and x > p.left and x < p.right and y < p.top and y > p.bottom then
+                tremove(activeButtons, chooseID)
+                chooseID = i
+                moved = true
+                break
+            end
+        end
+        if moved then
+            tinsert(activeButtons, chooseID, chooseBT)
+            UpdateItemLabels()
+        end
+        for idx, btn in ipairs(activeButtons) do
+            if idx == chooseID then
+                btn:ClearAllPoints()
+                btn:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x - dragOffsetX, y - dragOffsetY)
+            else
+                SetItemPoint(btn, idx)
+            end
+        end
+    end
+
+    local function GetOrderedCheckedFBList()
+        local list = {}
+        local allFB = BG.FBCDall_table or {}
+        local choice = (BiaoGe and BiaoGe.FBCDchoice) or {}
+        for _, v in ipairs(allFB) do
+            if v.name and v.name2 and not v.name:find('^ignore') then
+                local yes = choice[v.name]
+                if yes == 1 or yes == true then
+                    tinsert(list, v)
+                end
+            end
+        end
+        if BiaoGe and type(BiaoGe.FBCDorder) == "table" and #BiaoGe.FBCDorder > 0 and #list > 1 then
+            local orderMap = {}
+            for idx, fbName in ipairs(BiaoGe.FBCDorder) do
+                if type(fbName) == "string" and not orderMap[fbName] then
+                    orderMap[fbName] = idx
+                end
+            end
+            local defaultIdx = {}
+            for idx, item in ipairs(list) do
+                defaultIdx[item] = idx
+            end
+            sort(list, function(a, b)
+                local oa = orderMap[a.name]
+                local ob = orderMap[b.name]
+                if oa and ob then
+                    return oa < ob
+                elseif oa then
+                    return true
+                elseif ob then
+                    return false
+                end
+                return (defaultIdx[a] or 0) < (defaultIdx[b] or 0)
+            end)
+        end
+        return list
+    end
+
+    local function RefreshSortList()
+        if chooseBT then
+            StopDragging(false)
+        end
+        wipe(activeButtons)
+        for _, btn in ipairs(buttons) do
+            btn:Hide()
+        end
+
+        local items = GetOrderedCheckedFBList()
+        local count = #items
+        if count == 0 then
+            f:SetSize(360, 200)
+            emptyText:Show()
+            return
+        end
+        emptyText:Hide()
+
+        local cols = math.max(1, math.ceil(count / maxPerCol))
+        local rows = math.min(count, maxPerCol)
+        local frameW = math.max(360, padX * 2 + cols * itemW + (cols - 1) * gapX)
+        local frameH = topOffset + rows * (itemH + gapY) + 52
+        f:SetSize(frameW, frameH)
+
+        for i, v in ipairs(items) do
+            local btn = buttons[i]
+            if not btn then
+                btn = CreateFrame("Frame", nil, f, "BackdropTemplate")
+                btn:SetSize(itemW, itemH)
+                btn:SetBackdrop({
+                    bgFile = "Interface/ChatFrame/ChatFrameBackground",
+                    edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
+                    edgeSize = 10,
+                    insets = { left = 2, right = 2, top = 2, bottom = 2 },
+                })
+                btn:SetBackdropColor(unpack(defaultBg))
+                btn:SetBackdropBorderColor(0.35, 0.35, 0.35, 0.9)
+                btn:EnableMouse(true)
+
+                local indexText = btn:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+                indexText:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
+                indexText:SetPoint("LEFT", btn, "LEFT", 8, 0)
+                indexText:SetWidth(24)
+                indexText:SetJustifyH("LEFT")
+                btn.indexText = indexText
+
+                local nameText = btn:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+                nameText:SetFont(BIAOGE_TEXT_FONT, 13, "OUTLINE")
+                nameText:SetPoint("LEFT", indexText, "RIGHT", 2, 0)
+                nameText:SetPoint("RIGHT", btn, "RIGHT", -18, 0)
+                nameText:SetJustifyH("LEFT")
+                nameText:SetWordWrap(false)
+                btn.nameText = nameText
+
+                local dragHint = btn:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+                dragHint:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
+                dragHint:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
+                dragHint:SetText("|cff888888≡|r")
+                btn.dragHint = dragHint
+
+                btn:SetScript("OnEnter", function(self)
+                    if chooseBT ~= self then
+                        self:SetBackdropColor(unpack(hoverBg))
+                    end
+                end)
+                btn:SetScript("OnLeave", function(self)
+                    if chooseBT ~= self then
+                        self:SetBackdropColor(unpack(defaultBg))
+                    end
+                end)
+                btn:SetScript("OnMouseDown", function(self, button)
+                    if button ~= "LeftButton" then return end
+                    BG.PlaySound(1)
+                    RefreshPositions()
+                    chooseID = self.idx
+                    chooseBT = self
+                    local uiScale, cursorX, cursorY = UIParent:GetEffectiveScale(), GetCursorPosition()
+                    dragOffsetX = cursorX / uiScale - self:GetLeft()
+                    dragOffsetY = cursorY / uiScale - self:GetBottom()
+                    self:SetBackdropColor(unpack(dragBg))
+                    self:SetFrameLevel(f:GetFrameLevel() + 10)
+                    f:SetScript("OnUpdate", OnDragUpdate)
+                end)
+                btn:SetScript("OnMouseUp", function(self, button)
+                    if button ~= "LeftButton" then return end
+                    if chooseBT == self then
+                        BG.PlaySound(1)
+                        StopDragging(true)
+                    end
+                end)
+
+                tinsert(buttons, btn)
+            end
+
+            local displayName = v.name2 or v.name
+            if v.color then
+                displayName = "|cff" .. v.color .. displayName .. "|r"
+            end
+            btn.fbName = v.name
+            btn.idx = i
+            btn.indexText:SetText("|cffaaaaaa" .. i .. ".|r")
+            btn.nameText:SetText(displayName)
+            btn:SetBackdropColor(unpack(defaultBg))
+            btn:SetFrameLevel(f:GetFrameLevel() + 2)
+            SetItemPoint(btn, i)
+            btn:Show()
+            tinsert(activeButtons, btn)
+        end
+
+        RefreshPositions()
+    end
+
+    f.RefreshList = RefreshSortList
+
+    btnResetOrder:SetScript("OnClick", function()
+        BG.PlaySound(1)
+        if BiaoGe then
+            BiaoGe.FBCDorder = nil
+        end
+        RefreshSortList()
+        RefreshRoleOverview()
+    end)
+
+    f:SetScript("OnHide", function()
+        if chooseBT then
+            StopDragging(false)
+        end
+    end)
+
+    f:SetScript("OnShow", function()
+        RefreshSortList()
+    end)
+
+    RefreshSortList()
+end
+
 function ns.InitRoleOverviewOptions()
     if not (BG and BG.OptionsCreateTab) then return end
     if BG.FrameOptions_roleOverview then return end
@@ -1115,14 +1485,28 @@ function ns.InitRoleOverviewOptions()
     local fbSubTitle = content:CreateFontString()
     fbSubTitle:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
     fbSubTitle:SetText(BG.STC_dis(L["（勾选的项将在角色总览中展示，未勾选的将被隐藏）"]))
-    fbSubTitle:SetPoint("LEFT", fbTitle, "RIGHT", 10, 0)
+    fbSubTitle:SetPoint("TOPLEFT", fbTitle, "BOTTOMLEFT", 0, -4)
 
     local fbCheckButtons = {}
+
+    -- 调整顺序按钮
+    local btnSortFB = BG.CreateButton(content)
+    btnSortFB:SetSize(75, 22)
+    btnSortFB:SetPoint("TOPLEFT", content, 356, yOffset + 4)
+    btnSortFB:SetText(L["调整顺序"] or "调整顺序")
+    btnSortFB:SetScript("OnClick", function()
+        BG.PlaySound(1)
+        if BG.RoleOverviewFBCDSortFrame and BG.RoleOverviewFBCDSortFrame:IsVisible() then
+            BG.RoleOverviewFBCDSortFrame:Hide()
+        else
+            BG.CreateRoleOverviewFBCDSortFrame()
+        end
+    end)
 
     -- 全选按钮
     local btnSelectAll = BG.CreateButton(content)
     btnSelectAll:SetSize(75, 22)
-    btnSelectAll:SetPoint("TOPLEFT", content, 440, yOffset + 4)
+    btnSelectAll:SetPoint("LEFT", btnSortFB, "RIGHT", 6, 0)
     btnSelectAll:SetText(L["全部勾选"])
     btnSelectAll:SetScript("OnClick", function()
         BiaoGe.FBCDchoice = BiaoGe.FBCDchoice or {}
@@ -1131,13 +1515,14 @@ function ns.InitRoleOverviewOptions()
             BiaoGe.FBCDchoice[bt.fbName] = 1
         end
         RefreshRoleOverview()
+        RefreshFBCDSortFrame()
         BG.PlaySound(1)
     end)
 
     -- 恢复默认按钮
     local btnReset = BG.CreateButton(content)
     btnReset:SetSize(75, 22)
-    btnReset:SetPoint("LEFT", btnSelectAll, "RIGHT", 8, 0)
+    btnReset:SetPoint("LEFT", btnSelectAll, "RIGHT", 6, 0)
     btnReset:SetText(L["恢复默认"])
     btnReset:SetScript("OnClick", function()
         BiaoGe.FBCDchoice = nil
@@ -1149,10 +1534,11 @@ function ns.InitRoleOverviewOptions()
             bt:SetChecked(isChecked)
         end
         RefreshRoleOverview()
+        RefreshFBCDSortFrame()
         BG.PlaySound(1)
     end)
 
-    yOffset = yOffset - 35
+    yOffset = yOffset - 46
 
     -- 5. 动态构建所有可用团本/日常/Boss 复选框网格
     local allFBTable = BG.FBCDall_table or {}
@@ -1201,6 +1587,7 @@ function ns.InitRoleOverviewOptions()
                 local checked = self:GetChecked()
                 BiaoGe.FBCDchoice[self.fbName] = (checked and 1 or 0)
                 RefreshRoleOverview()
+                RefreshFBCDSortFrame()
                 BG.PlaySound(1)
             end)
 

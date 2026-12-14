@@ -936,16 +936,28 @@ pcall(function()
     end
 end)
 
-function ns.SendPlusVersionCheck(channel)
+local lastVerCheckTime = {}
+local lastMyVerReplyTime = {}
+
+function ns.SendPlusVersionCheck(channel, cooldown)
     local dist = channel
     if not dist then
-        if IsInRaid and IsInRaid() then
+        if IsInRaid and IsInRaid(1) then
             dist = "RAID"
         elseif IsInGroup and IsInGroup() then
             dist = "PARTY"
+        elseif IsInGuild and IsInGuild() then
+            dist = "GUILD"
         end
     end
     if not dist then return end
+
+    local now = GetTime and GetTime() or 0
+    local cd = cooldown or 0
+    if cd > 0 and lastVerCheckTime[dist] and (now - lastVerCheckTime[dist]) < cd then
+        return
+    end
+    lastVerCheckTime[dist] = now
 
     pcall(function()
         if C_ChatInfo and C_ChatInfo.SendAddonMessage then
@@ -956,8 +968,15 @@ function ns.SendPlusVersionCheck(channel)
     end)
 end
 
-function ns.SendPlusMyVer(dist)
+function ns.SendPlusMyVer(dist, cooldown)
     if not dist then return end
+    local now = GetTime and GetTime() or 0
+    local cd = cooldown or 0
+    if cd > 0 and lastMyVerReplyTime[dist] and (now - lastMyVerReplyTime[dist]) < cd then
+        return
+    end
+    lastMyVerReplyTime[dist] = now
+
     pcall(function()
         local msg = "PlusMyVer-" .. tostring(ns.ver)
         if C_ChatInfo and C_ChatInfo.SendAddonMessage then
@@ -969,6 +988,7 @@ function ns.SendPlusMyVer(dist)
 end
 
 local verFrame = CreateFrame("Frame")
+verFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 verFrame:RegisterEvent("CHAT_MSG_ADDON")
 verFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
 verFrame:RegisterEvent("GUILD_ROSTER_UPDATE")
@@ -992,7 +1012,30 @@ local function CleanVerPlayerName(name)
 end
 
 verFrame:SetScript("OnEvent", function(self, event, ...)
-    if event == "CHAT_MSG_ADDON" then
+    if event == "PLAYER_ENTERING_WORLD" then
+        if self.hasInitedLoginCheck then return end
+        self.hasInitedLoginCheck = true
+        -- 登录/重载 3 秒后主动向团队与公会握手版本
+        C_Timer.After(3, function()
+            if IsInGuild and IsInGuild() then
+                ns.SendPlusVersionCheck("GUILD", 5)
+                C_Timer.After(0.5, function()
+                    if IsInGuild and IsInGuild() then
+                        ns.SendPlusMyVer("GUILD", 2)
+                    end
+                end)
+            end
+            if IsInRaid and IsInRaid(1) then
+                ns.SendPlusVersionCheck("RAID", 5)
+            elseif IsInGroup and IsInGroup() then
+                ns.SendPlusVersionCheck("PARTY", 5)
+            end
+            if ns.UpdatePlusVerFrame then
+                ns.UpdatePlusVerFrame()
+            end
+        end)
+
+    elseif event == "CHAT_MSG_ADDON" then
         local prefix, msg, distType, sender = ...
         if prefix ~= COMM_PREFIX_PLUS then return end
 
@@ -1000,9 +1043,9 @@ verFrame:SetScript("OnEvent", function(self, event, ...)
         local myName = CleanVerPlayerName(UnitName("player"))
 
         if msg == "PlusVersionCheck" then
-            -- 收到版本查询，自动向对应频道回送自身 Plus 版本
+            -- 收到版本查询，自动向对应频道回送自身 Plus 版本（带 2 秒防风暴节流）
             if sender ~= myName then
-                ns.SendPlusMyVer(distType)
+                ns.SendPlusMyVer(distType, 2)
             end
         elseif msg and msg:find("^PlusMyVer%-") then
             local _, ver = strsplit("-", msg)
@@ -1028,14 +1071,34 @@ verFrame:SetScript("OnEvent", function(self, event, ...)
         -- 队伍变动防抖 1.5 秒后主动握手版本
         if self.timer then self.timer:Cancel() end
         self.timer = C_Timer.NewTimer(1.5, function()
-            if (IsInRaid and IsInRaid()) or (IsInGroup and IsInGroup()) then
-                ns.SendPlusVersionCheck()
+            if IsInRaid and IsInRaid(1) then
+                ns.SendPlusVersionCheck("RAID", 10)
+            elseif IsInGroup and IsInGroup() then
+                ns.SendPlusVersionCheck("PARTY", 10)
             end
             if ns.UpdatePlusVerFrame then
                 ns.UpdatePlusVerFrame()
             end
         end)
     elseif event == "GUILD_ROSTER_UPDATE" then
+        -- 清理已离线的公会成员缓存，避免分子大于在线人数
+        local numTotal = GetNumGuildMembers and GetNumGuildMembers() or 0
+        if numTotal > 0 then
+            local onlineSet = {}
+            local myName = CleanVerPlayerName(UnitName("player"))
+            onlineSet[myName] = true
+            for i = 1, numTotal do
+                local name, _, _, _, _, _, _, _, isOnline = GetGuildRosterInfo(i)
+                if name and isOnline then
+                    onlineSet[CleanVerPlayerName(name)] = true
+                end
+            end
+            for name in pairs(ns.guildPlusVersion) do
+                if not onlineSet[name] then
+                    ns.guildPlusVersion[name] = nil
+                end
+            end
+        end
         if ns.UpdatePlusVerFrame then
             ns.UpdatePlusVerFrame()
         end
@@ -1184,10 +1247,15 @@ function ns.CreatePlusVerFrame()
 
     BG.ButtonRaidPlusVer = plusBtn
 
-    -- 挂钩主面板打开时立即自愈刷新
+    -- 挂钩主面板打开时立即自愈刷新，并带 60 秒节流补查一次当前频道版本
     if BG.MainFrame.HookScript then
         BG.MainFrame:HookScript("OnShow", function()
             ns.UpdatePlusVerFrame()
+            if IsInRaid and IsInRaid(1) then
+                ns.SendPlusVersionCheck("RAID", 60)
+            elseif IsInGuild and IsInGuild() then
+                ns.SendPlusVersionCheck("GUILD", 60)
+            end
         end)
     end
 

@@ -88,6 +88,14 @@ function BG.RoleOverviewUI()
                 BiaoGe.FBCDchoice.faction749 = 0
             end
         end)
+        -- 一次性对齐：时光服 P7 默认开启卡拉赞 (KZ)、格鲁尔 (GL)、玛瑟里顿 (ML)
+        BG.Once("FBCDchoiceTitan_P7_Raids_261212", 261212, function()
+            if BiaoGe.FBCDchoice then
+                BiaoGe.FBCDchoice["KZ"] = 1
+                BiaoGe.FBCDchoice["GL"] = 1
+                BiaoGe.FBCDchoice["ML"] = 1
+            end
+        end)
         -- 一次性自愈清洗：清除历史错误残留的 holiday CD 记录，使此前被异常写入明天到期的角色即时恢复干净无 CD 状态
         BG.Once("CleanLegacyHolidayCD_260920", 260920, function()
             for _, dbName in ipairs({ "BiaoGe", "BiaoGeAccounts" }) do
@@ -158,6 +166,9 @@ function BG.RoleOverviewUI()
             BiaoGe.FBCDchoice["week1"] = 1
             BiaoGe.FBCDchoice["faction1156"] = 1
         elseif BG.IsTitan then
+            BiaoGe.FBCDchoice["KZ"] = 1
+            BiaoGe.FBCDchoice["GL"] = 1
+            BiaoGe.FBCDchoice["ML"] = 1
             BiaoGe.FBCDchoice["25ULD"] = 1
             BiaoGe.FBCDchoice["SWtitan"] = 1
             BiaoGe.FBCDchoice["ZAtitan"] = 1
@@ -649,7 +660,10 @@ function BG.RoleOverviewUI()
             }
         elseif BG.IsTitan then
             BG.FBCDall_table = {
-                -- 泰坦服当前核心团本 (奥杜尔排在最左边第一位)
+                -- 泰坦服当前核心团本 (P7 卡拉赞/格鲁尔/玛瑟里顿置顶)
+                { name = "KZ", name2 = L["卡拉赞"], shortName = "KZ", color = "00BFFF", fbId = 532, type = "fb" },
+                { name = "GL", name2 = L["格鲁尔"], shortName = "GL", color = "00BFFF", fbId = 565, type = "fb" },
+                { name = "ML", name2 = L["玛瑟里顿"], shortName = "ML", color = "00BFFF", fbId = 544, type = "fb" },
                 { name = "25ULD", name2 = L["奥杜尔"], shortName = "ULD", color = "00BFFF", fbId = 603, num = 25, type = "fb" },
                 { name = "SWtitan", name2 = L["太阳井"], shortName = "SW", color = "00BFFF", fbId = 580, type = "fb" },
                 { name = "ZAtitan", name2 = L["祖阿曼"], shortName = "ZA", color = "00BFFF", fbId = 568, type = "fb" },
@@ -675,9 +689,6 @@ function BG.RoleOverviewUI()
                 -- TBC 经典补充团本
                 { name = "BT", name2 = L["黑暗神殿"], shortName = "BT", color = "D3D3D3", fbId = 564, num = 25, type = "fb" },
                 { name = "HS", name2 = L["海加尔山"], shortName = "HS", color = "D3D3D3", fbId = 534, num = 25, type = "fb" },
-                { name = "GL", name2 = L["格鲁尔"], shortName = "GL", color = "D3D3D3", fbId = 565, num = 25, type = "fb" },
-                { name = "ML", name2 = L["玛瑟里顿"], shortName = "ML", color = "D3D3D3", fbId = 544, num = 25, type = "fb" },
-                { name = "KZ", name2 = L["卡拉赞"], shortName = "KZ", color = "D3D3D3", fbId = 532, num = 10, type = "fb" },
 
                 -- 60 经典旧世补充团本
                 { name = "TAQ", name2 = L["安其拉神殿"], shortName = "TAQ", color = "D3D3D3", fbId = 531, num = 40, type = "fb" },
